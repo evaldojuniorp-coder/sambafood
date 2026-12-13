@@ -1,0 +1,54 @@
+import React, { useState, useEffect } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, Alert } from 'react-native';
+import * as Location from 'expo-location';
+import { useLocalSearchParams } from 'expo-router';
+import { supabase } from '../lib/supabase';
+
+export default function EntregadorScreen() {
+  const { token } = useLocalSearchParams();
+  const [ativo, setAtivo] = useState(false);
+
+  useEffect(() => {
+    let sub;
+    async function iniciarGps() {
+      if (!ativo || !token) return;
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') return Alert.alert('Erro', 'Permita o acesso ao GPS.');
+
+      sub = await Location.watchPositionAsync(
+        { accuracy: Location.Accuracy.High, timeInterval: 5000, distanceInterval: 10 },
+        async (loc) => {
+          await supabase
+            .from('pedidos')
+            .update({ entregador_lat: loc.coords.latitude, entregador_lng: loc.coords.longitude })
+            .eq('token_entregador', token);
+        }
+      );
+    }
+    iniciarGps();
+    return () => { if (sub) sub.remove(); };
+  }, [ativo, token]);
+
+  return (
+    <View style={s.container}>
+      <Text style={s.titulo}>🛵 Modo Entregador SambaFood</Text>
+      <Text style={s.txt}>
+        {ativo ? 'Transmitindo sua localização em tempo real para o cliente...' : 'Toque abaixo para iniciar a entrega.'}
+      </Text>
+      <TouchableOpacity
+        style={[s.btn, { backgroundColor: ativo ? '#C62828' : '#2E7D32' }]}
+        onPress={() => setAtivo(!ativo)}
+      >
+        <Text style={s.btnTxt}>{ativo ? 'Encerrar Transmissão' : 'Iniciar Entrega ao Vivo'}</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  container: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: '#F5F5F5' },
+  titulo: { fontSize: 22, fontWeight: 'bold', marginBottom: 12, color: '#222' },
+  txt: { textAlign: 'center', color: '#555', fontSize: 16, marginBottom: 24 },
+  btn: { paddingVertical: 16, paddingHorizontal: 32, borderRadius: 12 },
+  btnTxt: { color: '#FFF', fontWeight: 'bold', fontSize: 16 },
+});
