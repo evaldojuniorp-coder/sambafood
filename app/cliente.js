@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
-  ScrollView, Alert, ActivityIndicator, Linking,
+  ScrollView, Alert, ActivityIndicator, Linking, Clipboard,
 } from 'react-native';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
