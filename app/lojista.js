@@ -73,7 +73,7 @@ export default function LojistaScreen() {
   }
 
   function escutarPedidos(lojaId, uid) {
-    supabase.channel('pedidos-loja').on(
+    supabase.channel(`pedidos-loja-${Date.now()}`).on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'pedidos', filter: `loja_id=eq.${lojaId}` },
       () => { carregarPedidos(lojaId); carregarLoja(uid); }
