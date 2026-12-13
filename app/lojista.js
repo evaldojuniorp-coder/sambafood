@@ -276,6 +276,17 @@ export default function LojistaScreen() {
               <TouchableOpacity style={s.btnGps} onPress={capturarGpsLoja}>
                 <Text style={s.txtBranco}>{latLoja ? '📍 GPS Salvo (Atualizar)' : '📍 Marcar GPS da Loja'}</Text>
               </TouchableOpacity>
+
+                              {loja && (
+    <TouchableOpacity
+      style={[s.btnGps, { backgroundColor: loja.mp_access_token ? '#2E7D32' : '#009EE3', marginTop: 8 }]}
+      onPress={conectarMercadoPago}
+    >
+      <Text style={s.txtBranco}>
+        {loja.mp_access_token ? '✅ Mercado Pago Conectado (Split Ativo)' : '💳 Conectar Conta Mercado Pago'}
+      </Text>
+    </TouchableOpacity>
+  )}
             </View>
 
             <View style={s.card}>
