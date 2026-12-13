@@ -273,21 +273,22 @@ export default function LojistaScreen() {
               <TextInput style={s.input} placeholder="Nome do Estabelecimento" value={nomeLoja} onChangeText={setNomeLoja} />
               <TextInput style={s.input} placeholder="Categoria (Lanches, Pizzaria, Açaí...)" value={categoriaLoja} onChangeText={setCategoriaLoja} />
               <TextInput style={s.input} placeholder="Sua Chave Pix para receber" value={chavePix} onChangeText={setChavePix} />
-              <TouchableOpacity style={s.btnGps} onPress={capturarGpsLoja}>
+                           <TouchableOpacity style={s.btnGps} onPress={capturarGpsLoja}>
                 <Text style={s.txtBranco}>{latLoja ? '📍 GPS Salvo (Atualizar)' : '📍 Marcar GPS da Loja'}</Text>
               </TouchableOpacity>
 
-                              {loja && (
-    <TouchableOpacity
-      style={[s.btnGps, { backgroundColor: loja.mp_access_token ? '#2E7D32' : '#009EE3', marginTop: 8 }]}
-      onPress={conectarMercadoPago}
-    >
-      <Text style={s.txtBranco}>
-        {loja.mp_access_token ? '✅ Mercado Pago Conectado (Split Ativo)' : '💳 Conectar Conta Mercado Pago'}
-      </Text>
-    </TouchableOpacity>
-  )}
+              {loja && (
+                <TouchableOpacity
+                  style={[s.btnGps, { backgroundColor: loja.mp_access_token ? '#2E7D32' : '#009EE3', marginTop: 8 }]}
+                  onPress={conectarMercadoPago}
+                >
+                  <Text style={s.txtBranco}>
+                    {loja.mp_access_token ? '✅ Mercado Pago Conectado (Split Ativo)' : '💳 Conectar Conta Mercado Pago'}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
+
 
             <View style={s.card}>
               <Text style={s.titulo}>🛵 Entrega (100% do Lojista)</Text>
