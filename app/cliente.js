@@ -50,12 +50,13 @@ export default function ClienteScreen() {
   }
 
   function escutarMeusPedidos(uid) {
-    supabase.channel('pedidos-cliente').on(
+    supabase.channel(`pedidos-cliente-${Date.now()}`).on(
       'postgres_changes',
       { event: 'UPDATE', schema: 'public', table: 'pedidos', filter: `cliente_id=eq.${uid}` },
       () => carregarMeusPedidos(uid)
     ).subscribe();
   }
+
 
   async function carregarLojas() {
     const { data } = await supabase.from('lojas').select('*').eq('ativa', true).order('aberta', { ascending: false });
