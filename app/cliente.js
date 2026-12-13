@@ -1,0 +1,407 @@
+import React, { useState, useEffect } from 'react';
+import {
+  View, Text, TextInput, TouchableOpacity, StyleSheet,
+  ScrollView, Alert, ActivityIndicator, Linking,
+} from 'react-native';
+import * as Location from 'expo-location';
+import { useRouter } from 'expo-router';
+import { supabase } from '../lib/supabase';
+import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido } from '../lib/calculos';
+
+export default function ClienteScreen() {
+  const router = useRouter();
+  const [aba, setAba] = useState('lojas'); // 'lojas' | 'pedidos'
+  const [carregando, setCarregando] = useState(true);
+  const [userId, setUserId] = useState(null);
+  const [configApp, setConfigApp] = useState({ taxa_pix_entrega: 5, taxa_cartao_online: 5, taxa_conveniencia_cartao: 1 });
+
+  // Lojas, Cardápio e Carrinho
+  const [lojas, setLojas] = useState([]);
+  const [lojaSelecionada, setLojaSelecionada] = useState(null);
+  const [produtos, setProdutos] = useState([]);
+  const [carrinho, setCarrinho] = useState([]);
+
+  // Endereço, GPS, Cupom e Pagamento
+  const [endereco, setEndereco] = useState('');
+  const [latCliente, setLatCliente] = useState(null);
+  const [lngCliente, setLngCliente] = useState(null);
+  const [metodoPagamento, setMetodoPagamento] = useState('pix_online'); // 'pix_online' | 'cartao_online' | 'entrega'
+  const [codigoCupom, setCodigoCupom] = useState('');
+  const [cupomAplicado, setCupomAplicado] = useState(null);
+
+  // Pedidos do Cliente
+  const [meusPedidos, setMeusPedidos] = useState([]);
+
+  useEffect(() => { iniciar(); }, []);
+
+  async function iniciar() {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return router.replace('/');
+    setUserId(user.id);
+
+    const { data: cfg } = await supabase.from('config_app').select('*').eq('id', 1).single();
+    if (cfg) setConfigApp(cfg);
+
+    await carregarLojas();
+    await carregarMeusPedidos(user.id);
+    escutarMeusPedidos(user.id);
+    setCarregando(false);
+  }
+
+  function escutarMeusPedidos(uid) {
+    supabase.channel('pedidos-cliente').on(
+      'postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: 'pedidos', filter: `cliente_id=eq.${uid}` },
+      () => carregarMeusPedidos(uid)
+    ).subscribe();
+  }
+
+  async function carregarLojas() {
+    const { data } = await supabase.from('lojas').select('*').eq('ativa', true).order('aberta', { ascending: false });
+    if (data) setLojas(data);
+  }
+
+  async function abrirLoja(loja) {
+    setLojaSelecionada(loja);
+    setCarrinho([]);
+    setCupomAplicado(null);
+    const { data } = await supabase.from('produtos').select('*').eq('loja_id', loja.id).eq('disponivel', true);
+    if (data) setProdutos(data);
+  }
+
+  function adicionarAoCarrinho(prod) {
+    setCarrinho((prev) => {
+      const existe = prev.find((i) => i.id === prod.id);
+      if (existe) return prev.map((i) => (i.id === prod.id ? { ...i, qtd: i.qtd + 1 } : i));
+      return [...prev, { ...prod, qtd: 1 }];
+    });
+  }
+
+  function removerDoCarrinho(prodId) {
+    setCarrinho((prev) =>
+      prev.map((i) => (i.id === prodId ? { ...i, qtd: i.qtd - 1 } : i)).filter((i) => i.qtd > 0)
+    );
+  }
+
+  async function capturarGpsCliente() {
+    const { status } = await Location.requestForegroundPermissionsAsync();
+    if (status !== 'granted') return Alert.alert('Permissão negada', 'Ative o GPS para entrega.');
+    const loc = await Location.getCurrentPositionAsync({});
+    setLatCliente(loc.coords.latitude);
+    setLngCliente(loc.coords.longitude);
+    Alert.alert('Localização exata marcada!', 'O entregador verá este ponto no mapa.');
+  }
+
+  async function aplicarCupom() {
+    if (!codigoCupom.trim()) return;
+    const { data: cupom } = await supabase
+      .from('cupons')
+      .select('*')
+      .eq('codigo', codigoCupom.trim().toUpperCase())
+      .eq('ativo', true)
+      .single();
+
+    if (!cupom) return Alert.alert('Cupom inválido', 'Verifique o código digitado.');
+    const verbaRestante = Number(cupom.limite_verba) - Number(cupom.verba_utilizada);
+    if (verbaRestante < Number(cupom.valor_desconto)) {
+      return Alert.alert('Cupom esgotado', 'O limite desta promoção já atingiu o máximo.');
+    }
+    const subtotal = carrinho.reduce((acc, i) => acc + Number(i.preco) * i.qtd, 0);
+    if (subtotal < Number(cupom.pedido_minimo)) {
+      return Alert.alert('Valor mínimo', `Este cupom exige pedido mínimo de R$ ${Number(cupom.pedido_minimo).toFixed(2)}.`);
+    }
+    setCupomAplicado(cupom);
+    Alert.alert('Cupom aplicado!', `Desconto de R$ ${Number(cupom.valor_desconto).toFixed(2)} garantido.`);
+  }
+
+  async function carregarMeusPedidos(uid) {
+    const { data } = await supabase
+      .from('pedidos')
+      .select('*, lojas(nome)')
+      .eq('cliente_id', uid)
+      .order('criado_em', { ascending: false });
+    if (data) setMeusPedidos(data);
+  }
+
+
+    async function finalizarPedido() {
+    if (carrinho.length === 0) return Alert.alert('Carrinho vazio', 'Adicione itens antes de pedir.');
+    if (!endereco.trim() || !latCliente) {
+      return Alert.alert('Endereço obrigatório', 'Digite seu endereço e toque em "Marcar Minha Localização GPS".');
+    }
+
+    const subtotal = carrinho.reduce((acc, i) => acc + Number(i.preco) * i.qtd, 0);
+    const distKm = calcularDistanciaKm(lojaSelecionada.latitude, lojaSelecionada.longitude, latCliente, lngCliente);
+    const freteInfo = calcularFreteLoja(lojaSelecionada, subtotal, distKm);
+
+    if (!freteInfo.dentroDoRaio) {
+      return Alert.alert('Fora da área', `Você está a ${distKm} km e esta loja entrega até ${lojaSelecionada.raio_maximo_km} km.`);
+    }
+
+    const taxaPercent = metodoPagamento === 'cartao_online' ? configApp.taxa_cartao_online : configApp.taxa_pix_entrega;
+    const resumo = calcularResumoPedido({
+      subtotalProdutos: subtotal,
+      valorEntrega: freteInfo.valor,
+      metodoPagamento,
+      descontoCupom: cupomAplicado ? cupomAplicado.valor_desconto : 0,
+      taxaComissaoPercent: taxaPercent,
+      taxaConvenienciaCartao: configApp.taxa_conveniencia_cartao,
+    });
+
+    const { data: pedidoCriado, error } = await supabase
+      .from('pedidos')
+      .insert({
+        cliente_id: userId,
+        loja_id: lojaSelecionada.id,
+        status: 'pendente',
+        metodo_pagamento: metodoPagamento,
+        pago_online: metodoPagamento !== 'entrega',
+        subtotal_produtos: resumo.subtotalProdutos,
+        valor_entrega: resumo.valorEntrega,
+        taxa_conveniencia: resumo.taxaConveniencia,
+        desconto_cupom: resumo.descontoCupom,
+        cupom_codigo: cupomAplicado ? cupomAplicado.codigo : null,
+        total_cliente: resumo.totalCliente,
+        comissao_app: resumo.comissaoApp,
+        repasse_lojista: resumo.repasseLojista,
+        endereco_entrega: endereco.trim(),
+        cliente_lat: latCliente,
+        cliente_lng: lngCliente,
+      })
+      .select()
+      .single();
+
+    if (error) return Alert.alert('Erro ao pedir', error.message);
+
+    const itensInsert = carrinho.map((i) => ({
+      pedido_id: pedidoCriado.id,
+      produto_id: i.id,
+      nome_produto: i.nome,
+      quantidade: i.qtd,
+      preco_unitario: i.preco,
+    }));
+    await supabase.from('pedido_itens').insert(itensInsert);
+
+    if (cupomAplicado) {
+      await supabase
+        .from('cupons')
+        .update({ verba_utilizada: Number(cupomAplicado.verba_utilizada) + Number(resumo.descontoCupom) })
+        .eq('id', cupomAplicado.id);
+    }
+
+    Alert.alert('Pedido enviado!', 'Acompanhe o preparo e a entrega na aba "Meus Pedidos".');
+    setCarrinho([]);
+    setLojaSelecionada(null);
+    setAba('pedidos');
+    carregarMeusPedidos(userId);
+  }
+
+  if (carregando) return <View style={s.centro}><ActivityIndicator size="large" color="#EA1D2C" /></View>;
+
+  // Cálculos dinâmicos para exibir no resumo do carrinho
+  const subtotalAtual = carrinho.reduce((acc, i) => acc + Number(i.preco) * i.qtd, 0);
+  const distAtual = lojaSelecionada && latCliente ? calcularDistanciaKm(lojaSelecionada.latitude, lojaSelecionada.longitude, latCliente, lngCliente) : 0;
+  const freteAtual = lojaSelecionada ? calcularFreteLoja(lojaSelecionada, subtotalAtual, distAtual) : { valor: 0, dentroDoRaio: true };
+  const resumoAtual = calcularResumoPedido({
+    subtotalProdutos: subtotalAtual,
+    valorEntrega: freteAtual.valor,
+    metodoPagamento,
+    descontoCupom: cupomAplicado ? cupomAplicado.valor_desconto : 0,
+    taxaComissaoPercent: configApp.taxa_pix_entrega,
+    taxaConvenienciaCartao: configApp.taxa_conveniencia_cartao,
+  });
+
+  return (
+    <View style={s.container}>
+      <View style={s.tabs}>
+        <TouchableOpacity style={[s.tab, aba === 'lojas' && s.tabAtiva]} onPress={() => { setAba('lojas'); setLojaSelecionada(null); }}>
+          <Text style={[s.tabTxt, aba === 'lojas' && s.tabTxtAtiva]}>Lojas</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={[s.tab, aba === 'pedidos' && s.tabAtiva]} onPress={() => setAba('pedidos')}>
+          <Text style={[s.tabTxt, aba === 'pedidos' && s.tabTxtAtiva]}>Meus Pedidos</Text>
+        </TouchableOpacity>
+      </View>
+
+      <ScrollView contentContainerStyle={s.scroll}>
+        {aba === 'lojas' && !lojaSelecionada && (
+          <>
+            {lojas.map((l) => (
+              <TouchableOpacity key={l.id} style={s.card} onPress={() => abrirLoja(l)}>
+                <View style={s.rowBetween}>
+                  <Text style={s.titulo}>{l.nome}</Text>
+                  <Text style={[s.badge, !l.aberta && { backgroundColor: '#EEE', color: '#777' }]}>
+                    {l.aberta ? 'ABERTA' : 'FECHADA'}
+                  </Text>
+                </View>
+                <Text style={s.txt}>{l.categoria} • {l.tipo_frete === 'fixo' ? `Entrega R$ ${Number(l.frete_fixo_valor).toFixed(2)}` : `Entrega a partir de R$ ${Number(l.frete_base_valor).toFixed(2)}`}</Text>
+              </TouchableOpacity>
+            ))}
+            <TouchableOpacity style={s.btnSair} onPress={() => supabase.auth.signOut().then(() => router.replace('/'))}>
+              <Text style={s.txtSair}>Sair da Conta</Text>
+            </TouchableOpacity>
+          </>
+        )}
+
+
+
+        {aba === 'lojas' && lojaSelecionada && (
+          <>
+            <TouchableOpacity onPress={() => setLojaSelecionada(null)} style={{ marginBottom: 10 }}>
+              <Text style={{ color: '#EA1D2C', fontWeight: 'bold' }}>← Voltar para todas as lojas</Text>
+            </TouchableOpacity>
+
+            <Text style={s.tituloGrande}>{lojaSelecionada.nome}</Text>
+
+            {produtos.map((prod) => {
+              const noCarrinho = carrinho.find((i) => i.id === prod.id);
+              return (
+                <View key={prod.id} style={s.card}>
+                  <View style={s.rowBetween}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.titulo}>{prod.nome}</Text>
+                      <Text style={s.txt}>{prod.descricao}</Text>
+                      <Text style={s.preco}>R$ {Number(prod.preco).toFixed(2)}</Text>
+                    </View>
+                    <View style={s.rowGap}>
+                      {noCarrinho && (
+                        <>
+                          <TouchableOpacity style={s.btnQtd} onPress={() => removerDoCarrinho(prod.id)}>
+                            <Text style={s.txtBranco}>-</Text>
+                          </TouchableOpacity>
+                          <Text style={{ fontWeight: 'bold', alignSelf: 'center' }}>{noCarrinho.qtd}</Text>
+                        </>
+                      )}
+                      <TouchableOpacity style={s.btnQtd} onPress={() => adicionarAoCarrinho(prod)}>
+                        <Text style={s.txtBranco}>+</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                </View>
+              );
+            })}
+
+            {carrinho.length > 0 && (
+              <View style={[s.card, { borderTopWidth: 4, borderTopColor: '#EA1D2C' }]}>
+                <Text style={s.titulo}>🛒 Finalizar Pedido</Text>
+
+                <TextInput
+                  style={s.input}
+                  placeholder="Rua, número, ponto de referência..."
+                  value={endereco}
+                  onChangeText={setEndereco}
+                />
+                <TouchableOpacity style={s.btnGps} onPress={capturarGpsCliente}>
+                  <Text style={s.txtBranco}>{latCliente ? '📍 Localização Exata Marcada!' : '📍 Marcar Minha Localização GPS'}</Text>
+                </TouchableOpacity>
+
+                <View style={[s.rowGap, { marginTop: 12 }]}>
+                  <TextInput
+                    style={[s.input, { flex: 1, marginBottom: 0 }]}
+                    placeholder="Cupom de desconto"
+                    autoCapitalize="characters"
+                    value={codigoCupom}
+                    onChangeText={setCodigoCupom}
+                  />
+                  <TouchableOpacity style={s.btnCupom} onPress={aplicarCupom}>
+                    <Text style={s.txtBranco}>Aplicar</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <Text style={[s.txt, { fontWeight: 'bold', marginTop: 12 }]}>Forma de Pagamento:</Text>
+                <View style={s.rowGap}>
+                  {[
+                    { id: 'pix_online', label: 'Pix App' },
+                    { id: 'cartao_online', label: 'Cartão App' },
+                    { id: 'entrega', label: 'Na Entrega' },
+                  ].map((m) => (
+                    <TouchableOpacity
+                      key={m.id}
+                      style={[s.btnPag, metodoPagamento === m.id && s.btnPagAtivo]}
+                      onPress={() => setMetodoPagamento(m.id)}
+                    >
+                      <Text style={metodoPagamento === m.id ? s.txtBranco : s.txtEscuro}>{m.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <View style={s.resumoBox}>
+                  <Text style={s.txt}>Produtos: R$ {resumoAtual.subtotalProdutos.toFixed(2)}</Text>
+                  <Text style={s.txt}>Entrega {latCliente ? `(${distAtual} km)` : ''}: R$ {resumoAtual.valorEntrega.toFixed(2)}</Text>
+                  {resumoAtual.taxaConveniencia > 0 && (
+                    <Text style={s.txt}>Taxa conveniência (Cartão): R$ {resumoAtual.taxaConveniencia.toFixed(2)}</Text>
+                  )}
+                  {resumoAtual.descontoCupom > 0 && (
+                    <Text style={s.verde}>Desconto Cupom: - R$ {resumoAtual.descontoCupom.toFixed(2)}</Text>
+                  )}
+                  <Text style={s.totalTxt}>Total: R$ {resumoAtual.totalCliente.toFixed(2)}</Text>
+                </View>
+
+                <TouchableOpacity style={s.btnPrincipal} onPress={finalizarPedido}>
+                  <Text style={s.txtBranco}>Confirmar Pedido</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </>
+        )}
+
+        {aba === 'pedidos' && (
+          meusPedidos.length === 0 ? <Text style={s.aviso}>Você ainda não fez nenhum pedido.</Text> :
+          meusPedidos.map((p) => (
+            <View key={p.id} style={s.card}>
+              <View style={s.rowBetween}>
+                <Text style={s.titulo}>{p.lojas?.nome}</Text>
+                <Text style={s.badge}>{p.status.toUpperCase()}</Text>
+              </View>
+              <Text style={s.txt}>Total pago: R$ {Number(p.total_cliente).toFixed(2)}</Text>
+              <Text style={s.txt}>Endereço: {p.endereco_entrega}</Text>
+              {p.status === 'saiu_entrega' && p.entregador_lat && (
+                <TouchableOpacity
+                  style={[s.btnGps, { marginTop: 8 }]}
+                  onPress={() => Linking.openURL(`https://google.com{p.entregador_lat},${p.entregador_lng}`)}
+                >
+                  <Text style={s.txtBranco}>🛵 Ver Entregador no Mapa ao Vivo</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          ))
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F5F5F5' },
+  centro: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  tabs: { flexDirection: 'row', backgroundColor: '#FFF', elevation: 2 },
+  tab: { flex: 1, padding: 14, alignItems: 'center', borderBottomWidth: 3, borderBottomColor: 'transparent' },
+  tabAtiva: { borderBottomColor: '#EA1D2C' },
+  tabTxt: { fontWeight: '600', color: '#666' },
+  tabTxtAtiva: { color: '#EA1D2C', fontWeight: 'bold' },
+  scroll: { padding: 16, paddingBottom: 40 },
+  aviso: { textAlign: 'center', marginTop: 40, color: '#666', fontSize: 16 },
+  card: { backgroundColor: '#FFF', borderRadius: 12, padding: 16, marginBottom: 12, elevation: 2 },
+  tituloGrande: { fontSize: 22, fontWeight: 'bold', color: '#222', marginBottom: 12 },
+  titulo: { fontSize: 17, fontWeight: 'bold', color: '#222' },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  rowGap: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  badge: { backgroundColor: '#FFE5E7', color: '#EA1D2C', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, fontWeight: 'bold', fontSize: 12 },
+  txt: { color: '#555', fontSize: 14, marginTop: 4 },
+  verde: { color: '#2E7D32', fontWeight: 'bold', fontSize: 14, marginTop: 4 },
+  preco: { color: '#EA1D2C', fontWeight: 'bold', fontSize: 16, marginTop: 6 },
+  btnQtd: { backgroundColor: '#EA1D2C', width: 32, height: 32, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
+  input: { backgroundColor: '#F2F2F2', borderRadius: 8, padding: 12, marginTop: 10, fontSize: 15 },
+  btnGps: { backgroundColor: '#1E88E5', padding: 12, borderRadius: 8, alignItems: 'center', marginTop: 8 },
+  btnCupom: { backgroundColor: '#333', paddingHorizontal: 16, paddingVertical: 13, borderRadius: 8, marginTop: 10 },
+  btnPag: { flex: 1, padding: 10, borderRadius: 8, borderWidth: 1, borderColor: '#CCC', alignItems: 'center', marginTop: 6 },
+  btnPagAtivo: { backgroundColor: '#EA1D2C', borderColor: '#EA1D2C' },
+  resumoBox: { backgroundColor: '#F9F9F9', padding: 12, borderRadius: 8, marginTop: 12 },
+  totalTxt: { fontSize: 18, fontWeight: 'bold', color: '#222', marginTop: 6 },
+  btnPrincipal: { backgroundColor: '#EA1D2C', padding: 15, borderRadius: 10, alignItems: 'center', marginTop: 12 },
+  txtBranco: { color: '#FFF', fontWeight: 'bold' },
+  txtEscuro: { color: '#444', fontWeight: 'bold', fontSize: 12 },
+  btnSair: { padding: 16, alignItems: 'center' },
+  txtSair: { color: '#C62828', fontWeight: 'bold' },
+});
+
+
