@@ -1,0 +1,35 @@
+{
+  "expo": {
+    "name": "SambaFood",
+    "slug": "sambafood",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "sambafood",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Precisamos da sua localização para calcular o frete e mostrar o entregador no mapa."
+      }
+    },
+    "android": {
+      "package": "com.sambafood.app",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ]
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Permitir que o SambaFood use sua localização para entregas e rastreamento."
+        }
+      ]
+    ]
+  }
+}
