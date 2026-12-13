@@ -1,0 +1,300 @@
+import React, { useState, useEffect } from 'react';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  Alert,
+  ActivityIndicator,
+  ScrollView,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { supabase } from '../lib/supabase';
+
+export default function LoginScreen() {
+  const router = useRouter();
+  const [modoCadastro, setModoCadastro] = useState(false);
+  const [carregando, setCarregando] = useState(false);
+
+  // Campos do formulário
+  const [nome, setNome] = useState('');
+  const [telefone, setTelefone] = useState('');
+  const [email, setEmail] = useState('');
+  const [senha, setSenha] = useState('');
+  const [tipoConta, setTipoConta] = useState('cliente'); // 'cliente' ou 'lojista'
+
+  useEffect(() => {
+    verificarSessao();
+  }, []);
+
+  async function verificarSessao() {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session) {
+      redirecionarPorPerfil(session.user.id);
+    }
+  }
+
+  async function redirecionarPorPerfil(userId) {
+    const { data: perfil } = await supabase
+      .from('perfis')
+      .select('tipo')
+      .eq('id', userId)
+      .single();
+
+    if (perfil?.tipo === 'admin') {
+      router.replace('/admin');
+    } else if (perfil?.tipo === 'lojista') {
+      router.replace('/lojista');
+    } else {
+      router.replace('/cliente');
+    }
+  }
+
+  async function handleEntrar() {
+    if (!email || !senha) {
+      Alert.alert('Atenção', 'Preencha e-mail e senha.');
+      return;
+    }
+    setCarregando(true);
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password: senha,
+    });
+    setCarregando(false);
+
+    if (error) {
+      Alert.alert('Erro ao entrar', 'E-mail ou senha incorretos.');
+    } else if (data.user) {
+      redirecionarPorPerfil(data.user.id);
+    }
+  }
+
+  async function handleCadastrar() {
+    if (!nome || !telefone || !email || !senha) {
+      Alert.alert('Atenção', 'Preencha todos os campos para continuar.');
+      return;
+    }
+    setCarregando(true);
+
+    // 1. Cria o usuário no Auth do Supabase
+    const { data, error } = await supabase.auth.signUp({
+      email: email.trim(),
+      password: senha,
+    });
+
+    if (error) {
+      setCarregando(false);
+      Alert.alert('Erro no cadastro', error.message);
+      return;
+    }
+
+    if (data.user) {
+      // 2. Salva os dados na tabela 'perfis'
+      const { error: perfilError } = await supabase.from('perfis').insert({
+        id: data.user.id,
+        nome: nome.trim(),
+        telefone: telefone.trim(),
+        tipo: tipoConta,
+      });
+
+      setCarregando(false);
+
+      if (perfilError) {
+        Alert.alert('Erro ao salvar perfil', perfilError.message);
+      } else {
+        Alert.alert('Bem-vindo ao SambaFood!', 'Conta criada com sucesso.');
+        redirecionarPorPerfil(data.user.id);
+      }
+    }
+  }
+
+  return (
+    <ScrollView contentContainerStyle={styles.container}>
+      <View style={styles.header}>
+        <Text style={styles.logo}>🍔 SambaFood</Text>
+        <Text style={styles.subtitulo}>O delivery do nosso bairro</Text>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.tituloCard}>
+          {modoCadastro ? 'Criar Nova Conta' : 'Entrar na Conta'}
+        </Text>
+
+        {modoCadastro && (
+          <>
+            <TextInput
+              style={styles.input}
+              placeholder="Seu nome completo"
+              value={nome}
+              onChangeText={setNome}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder="WhatsApp (ex: 21999999999)"
+              keyboardType="phone-pad"
+              value={telefone}
+              onChangeText={setTelefone}
+            />
+
+            <Text style={styles.labelTipo}>Você quer usar o app como:</Text>
+            <View style={styles.rowTipo}>
+              <TouchableOpacity
+                style={[styles.btnTipo, tipoConta === 'cliente' && styles.btnTipoAtivo]}
+                onPress={() => setTipoConta('cliente')}
+              >
+                <Text style={[styles.txtTipo, tipoConta === 'cliente' && styles.txtTipoAtivo]}>
+                  🛒 Cliente
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.btnTipo, tipoConta === 'lojista' && styles.btnTipoAtivo]}
+                onPress={() => setTipoConta('lojista')}
+              >
+                <Text style={[styles.txtTipo, tipoConta === 'lojista' && styles.txtTipoAtivo]}>
+                  🏪 Lojista
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </>
+        )}
+
+        <TextInput
+          style={styles.input}
+          placeholder="Seu e-mail"
+          autoCapitalize="none"
+          keyboardType="email-address"
+          value={email}
+          onChangeText={setEmail}
+        />
+
+        <TextInput
+          style={styles.input}
+          placeholder="Sua senha (mínimo 6 caracteres)"
+          secureTextEntry
+          value={senha}
+          onChangeText={setSenha}
+        />
+
+        <TouchableOpacity
+          style={styles.btnPrincipal}
+          onPress={modoCadastro ? handleCadastrar : handleEntrar}
+          disabled={carregando}
+        >
+          {carregando ? (
+            <ActivityIndicator color="#FFF" />
+          ) : (
+            <Text style={styles.txtBtnPrincipal}>
+              {modoCadastro ? 'Cadastrar e Entrar' : 'Entrar'}
+            </Text>
+          )}
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.btnAlternar}
+          onPress={() => setModoCadastro(!modoCadastro)}
+        >
+          <Text style={styles.txtAlternar}>
+            {modoCadastro
+              ? 'Já tem uma conta? Faça login'
+              : 'Não tem conta? Cadastre-se grátis'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flexGrow: 1,
+    backgroundColor: '#F7F7F7',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  header: {
+    alignItems: 'center',
+    marginBottom: 30,
+  },
+  logo: {
+    fontSize: 36,
+    fontWeight: 'bold',
+    color: '#EA1D2C',
+  },
+  subtitulo: {
+    fontSize: 16,
+    color: '#666',
+    marginTop: 4,
+  },
+  card: {
+    backgroundColor: '#FFF',
+    borderRadius: 16,
+    padding: 20,
+    elevation: 3,
+  },
+  tituloCard: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#333',
+    marginBottom: 16,
+    textAlign: 'center',
+  },
+  input: {
+    backgroundColor: '#F2F2F2',
+    borderRadius: 10,
+    padding: 14,
+    marginBottom: 12,
+    fontSize: 15,
+  },
+  labelTipo: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#444',
+    marginBottom: 8,
+  },
+  rowTipo: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 14,
+  },
+  btnTipo: {
+    flex: 1,
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#DDD',
+    alignItems: 'center',
+  },
+  btnTipoAtivo: {
+    backgroundColor: '#EA1D2C',
+    borderColor: '#EA1D2C',
+  },
+  txtTipo: {
+    fontWeight: 'bold',
+    color: '#555',
+  },
+  txtTipoAtivo: {
+    color: '#FFF',
+  },
+  btnPrincipal: {
+    backgroundColor: '#EA1D2C',
+    padding: 16,
+    borderRadius: 10,
+    alignItems: 'center',
+    marginTop: 6,
+  },
+  txtBtnPrincipal: {
+    color: '#FFF',
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+  btnAlternar: {
+    marginTop: 16,
+    alignItems: 'center',
+  },
+  txtAlternar: {
+    color: '#EA1D2C',
+    fontWeight: '600',
+  },
+});
