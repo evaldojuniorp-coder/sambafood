@@ -182,6 +182,23 @@ export default function ClienteScreen() {
       preco_unitario: i.preco,
     }));
     await supabase.from('pedido_itens').insert(itensInsert);
+      if (metodoPagamento === 'pix_online') {
+      const { data: { user } } = await supabase.auth.getUser();
+      const { data: pgto } = await supabase.functions.invoke('criar-pagamento-split', {
+        body: {
+          pedidoId: pedidoCriado.id,
+          metodoPagamento: 'pix_online',
+          emailCliente: user.email,
+        },
+      });
+      const codigoPix = pgto?.point_of_interaction?.transaction_data?.qr_code;
+      if (codigoPix) {
+        setPixCopiaCola(codigoPix);
+        Clipboard.setString(codigoPix);
+        Alert.alert('Pix Gerado e Copiado!', 'Cole no app do seu banco para pagar. Os 5% já são divididos automaticamente!');
+      }
+    }
+
 
     if (cupomAplicado) {
       await supabase
@@ -355,10 +372,19 @@ export default function ClienteScreen() {
               </View>
               <Text style={s.txt}>Total pago: R$ {Number(p.total_cliente).toFixed(2)}</Text>
               <Text style={s.txt}>Endereço: {p.endereco_entrega}</Text>
+  {pixCopiaCola !== '' && p.status === 'pendente' && (
+    <TouchableOpacity
+      style={[s.btnGps, { backgroundColor: '#009EE3', marginTop: 8 }]}
+      onPress={() => { Clipboard.setString(pixCopiaCola); Alert.alert('Copiado!', 'Código Pix copiado.'); }}
+    >
+      <Text style={s.txtBranco}>📋 Copiar Código Pix Copia e Cola</Text>
+    </TouchableOpacity>
+  )}
+
               {p.status === 'saiu_entrega' && p.entregador_lat && (
                 <TouchableOpacity
                   style={[s.btnGps, { marginTop: 8 }]}
-                  onPress={() => Linking.openURL(`https://google.com{p.entregador_lat},${p.entregador_lng}`)}
+                  onPress={() => Linking.openURL('https://google.com' + p.entregador_lat + ',' + p.entregador_lng)}
                 >
                   <Text style={s.txtBranco}>🛵 Ver Entregador no Mapa ao Vivo</Text>
                 </TouchableOpacity>
