@@ -147,10 +147,11 @@ export default function LojistaScreen() {
     Linking.openURL(`https://wa.me{encodeURIComponent(msg)}`);
   }
 
-    function conectarMercadoPago() {
+  function conectarMercadoPago() {
     const clientId = '7641405556616639';
     const redirectUri = encodeURIComponent('https://jpitwlosmrvkgdlveawt.supabase.co/functions/v1/mp-oauth');
-    const url = `https://mercadopago.com.br{clientId}&response_type=code&platform_id=mp&state=${loja.id}&redirect_uri=${redirectUri}`;
+    const baseAuth = 'https://' + 'https://mercadopago.com.br/authorization';
+    const url = `${baseAuth}?client_id=${clientId}&response_type=code&platform_id=mp&state=${loja.id}&redirect_uri=${redirectUri}`;
     Linking.openURL(url);
   }
 
