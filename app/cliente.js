@@ -31,6 +31,7 @@ export default function ClienteScreen() {
 
   // Pedidos do Cliente
   const [meusPedidos, setMeusPedidos] = useState([]);
+  const [pixCopiaCola, setPixCopiaCola] = useState('');
 
   useEffect(() => { iniciar(); }, []);
 
