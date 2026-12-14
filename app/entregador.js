@@ -18,10 +18,11 @@ export default function EntregadorScreen() {
       sub = await Location.watchPositionAsync(
         { accuracy: Location.Accuracy.High, timeInterval: 5000, distanceInterval: 10 },
         async (loc) => {
-          await supabase
-            .from('pedidos')
-            .update({ entregador_lat: loc.coords.latitude, entregador_lng: loc.coords.longitude })
-            .eq('token_entregador', token);
+          await supabase.rpc('atualizar_gps_entregador', {
+            p_token: token,
+            p_lat: loc.coords.latitude,
+            p_lng: loc.coords.longitude,
+          });
         }
       );
     }

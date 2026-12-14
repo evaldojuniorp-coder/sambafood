@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
-  ScrollView, Alert, ActivityIndicator, Linking, Switch,
+  ScrollView, Alert, ActivityIndicator, Linking, Switch, Image,
 } from 'react-native';
 import * as Location from 'expo-location';
+import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
 
@@ -16,7 +17,6 @@ export default function LojistaScreen() {
 
   const [nomeLoja, setNomeLoja] = useState('');
   const [categoriaLoja, setCategoriaLoja] = useState('Lanches');
-  const [chavePix, setChavePix] = useState('');
   const [latLoja, setLatLoja] = useState(null);
   const [lngLoja, setLngLoja] = useState(null);
   const [aberta, setAberta] = useState(true);
@@ -35,6 +35,8 @@ export default function LojistaScreen() {
   const [prodDesc, setProdDesc] = useState('');
   const [prodPreco, setProdPreco] = useState('');
   const [prodCategoria, setProdCategoria] = useState('Lanches');
+  const [prodImagem, setProdImagem] = useState(null); // URI local (nova foto) ou URL pública (já salva)
+  const [salvandoProduto, setSalvandoProduto] = useState(false);
   const [pedidos, setPedidos] = useState([]);
 
   useEffect(() => { iniciar(); }, []);
@@ -53,7 +55,6 @@ export default function LojistaScreen() {
       setLoja(data);
       setNomeLoja(data.nome);
       setCategoriaLoja(data.categoria || 'Lanches');
-      setChavePix(data.chave_pix || '');
       setLatLoja(data.latitude);
       setLngLoja(data.longitude);
       setAberta(data.aberta);
@@ -86,7 +87,7 @@ export default function LojistaScreen() {
   }
 
   async function carregarPedidos(lojaId) {
-    const { data } = await supabase.from('pedidos').select('*, pedido_itens(*), perfis(nome, telefone)').eq('loja_id', lojaId).order('criado_em', { ascending: false });
+    const { data } = await supabase.from('pedidos').select('*, pedido_itens(*), perfis(nome, telefone)').eq('loja_id', lojaId).neq('status', 'aguardando_pagamento').neq('status', 'cancelado').order('criado_em', { ascending: false });
     if (data) setPedidos(data);
   }
 
@@ -103,7 +104,7 @@ export default function LojistaScreen() {
     if (!nomeLoja || !latLoja) return Alert.alert('Atenção', 'Preencha o nome e capture o GPS da loja.');
     const dados = {
       dono_id: userId, nome: nomeLoja.trim(), categoria: categoriaLoja.trim(),
-      chave_pix: chavePix.trim(), latitude: latLoja, longitude: lngLoja, aberta,
+      latitude: latLoja, longitude: lngLoja, aberta,
       tipo_frete: tipoFrete,
       frete_fixo_valor: parseFloat(freteFixoValor.replace(',', '.')) || 0,
       frete_gratis_acima: freteGratisAcima ? parseFloat(freteGratisAcima.replace(',', '.')) : null,
@@ -124,34 +125,72 @@ export default function LojistaScreen() {
     }
   }
 
+  async function escolherImagem() {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') return Alert.alert('Permissão negada', 'Libere o acesso às fotos para adicionar a imagem do produto.');
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.6,
+    });
+    if (!res.canceled && res.assets?.length) setProdImagem(res.assets[0].uri);
+  }
+
+  async function enviarImagem(uri) {
+    // Já é uma URL salva no Supabase: não precisa enviar de novo
+    if (!uri || uri.startsWith('http')) return uri || null;
+    const resposta = await fetch(uri);
+    const arquivo = await resposta.arrayBuffer();
+    const caminho = `${loja.id}/${Date.now()}.jpg`;
+    const { error } = await supabase.storage.from('produtos').upload(caminho, arquivo, { contentType: 'image/jpeg', upsert: false });
+    if (error) throw error;
+    const { data } = supabase.storage.from('produtos').getPublicUrl(caminho);
+    return data.publicUrl;
+  }
+
+  function limparFormProduto() {
+    setEditandoId(null);
+    setProdNome(''); setProdDesc(''); setProdPreco(''); setProdImagem(null);
+  }
+
   async function salvarProduto() {
     if (!prodNome || !prodPreco) return Alert.alert('Atenção', 'Informe nome e preço.');
-    const payload = {
-      loja_id: loja.id, nome: prodNome.trim(), descricao: prodDesc.trim(),
-      preco: parseFloat(prodPreco.replace(',', '.')), categoria: prodCategoria.trim() || 'Geral',
-    };
-    if (editandoId) {
-      await supabase.from('produtos').update(payload).eq('id', editandoId);
-      setEditandoId(null);
-    } else {
-      await supabase.from('produtos').insert(payload);
+    setSalvandoProduto(true);
+    try {
+      const imagemUrl = await enviarImagem(prodImagem);
+      const payload = {
+        loja_id: loja.id, nome: prodNome.trim(), descricao: prodDesc.trim(),
+        preco: parseFloat(prodPreco.replace(',', '.')), categoria: prodCategoria.trim() || 'Geral',
+        imagem_url: imagemUrl,
+      };
+      const res = editandoId
+        ? await supabase.from('produtos').update(payload).eq('id', editandoId)
+        : await supabase.from('produtos').insert(payload);
+      if (res.error) throw res.error;
+      limparFormProduto();
+      carregarProdutos(loja.id);
+    } catch (e) {
+      Alert.alert('Erro ao salvar produto', e.message || String(e));
+    } finally {
+      setSalvandoProduto(false);
     }
-    setProdNome(''); setProdDesc(''); setProdPreco('');
-    carregarProdutos(loja.id);
   }
 
   function enviarParaMotoboy(p) {
-    const mapa = `https://google.com{p.cliente_lat},${p.cliente_lng}`;
+    const mapa = `https://www.google.com/maps?q=${p.cliente_lat},${p.cliente_lng}`;
     const rastreio = `sambafood://entregador?token=${p.token_entregador}`;
     const msg = `🛵 *ENTREGA - ${loja.nome}*\n👤 Cliente: ${p.perfis?.nome}\n📍 Endereço: ${p.endereco_entrega}\n🗺️ GPS: ${mapa}\n💰 ${p.metodo_pagamento === 'entrega' ? `COBRAR: R$ ${Number(p.total_cliente).toFixed(2)}` : 'PAGO NO APP'}\n📡 Rastreio: ${rastreio}`;
-    Linking.openURL(`https://wa.me{encodeURIComponent(msg)}`);
+    Linking.openURL(`https://wa.me/?text=${encodeURIComponent(msg)}`);
   }
 
-  function conectarMercadoPago() {
+  async function conectarMercadoPago() {
+    const { data: estado, error } = await supabase.rpc('gerar_estado_mp');
+    if (error || !estado) return Alert.alert('Erro', 'Não foi possível iniciar a conexão com o Mercado Pago.');
     const clientId = '7641405556616639';
     const redirectUri = encodeURIComponent('https://jpitwlosmrvkgdlveawt.supabase.co/functions/v1/mp-oauth');
-    const baseAuth = 'https://' + 'https://mercadopago.com.br/authorization';
-    const url = `${baseAuth}?client_id=${clientId}&response_type=code&platform_id=mp&state=${loja.id}&redirect_uri=${redirectUri}`;
+    const baseAuth = 'https://auth.mercadopago.com.br/authorization';
+    const url = `${baseAuth}?client_id=${clientId}&response_type=code&platform_id=mp&state=${estado}&redirect_uri=${redirectUri}`;
     Linking.openURL(url);
   }
 
@@ -226,14 +265,33 @@ export default function LojistaScreen() {
                   <TextInput style={[s.input, { flex: 1 }]} placeholder="Preço (ex: 25.00)" keyboardType="decimal-pad" value={prodPreco} onChangeText={setProdPreco} />
                   <TextInput style={[s.input, { flex: 1 }]} placeholder="Categoria" value={prodCategoria} onChangeText={setProdCategoria} />
                 </View>
-                <TouchableOpacity style={s.btnPrincipal} onPress={salvarProduto}>
-                  <Text style={s.txtBranco}>{editandoId ? 'Salvar Alterações' : '+ Adicionar Produto'}</Text>
+                <View style={[s.rowGap, { alignItems: 'center', marginBottom: 8 }]}>
+                  {prodImagem ? <Image source={{ uri: prodImagem }} style={s.fotoForm} /> : <View style={[s.fotoForm, s.fotoVazia]}><Text style={s.txt}>Sem foto</Text></View>}
+                  <View style={{ flex: 1, gap: 8 }}>
+                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#1E88E5', alignItems: 'center' }]} onPress={escolherImagem}>
+                      <Text style={s.txtBranco}>{prodImagem ? '🖼️ Trocar Foto' : '🖼️ Adicionar Foto'}</Text>
+                    </TouchableOpacity>
+                    {prodImagem && (
+                      <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#999', alignItems: 'center' }]} onPress={() => setProdImagem(null)}>
+                        <Text style={s.txtBranco}>Remover Foto</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                </View>
+                <TouchableOpacity style={[s.btnPrincipal, salvandoProduto && { opacity: 0.6 }]} onPress={salvarProduto} disabled={salvandoProduto}>
+                  {salvandoProduto ? <ActivityIndicator color="#FFF" /> : <Text style={s.txtBranco}>{editandoId ? 'Salvar Alterações' : '+ Adicionar Produto'}</Text>}
                 </TouchableOpacity>
+                {editandoId && (
+                  <TouchableOpacity style={s.btnSair} onPress={limparFormProduto}>
+                    <Text style={s.txtEscuro}>Cancelar edição</Text>
+                  </TouchableOpacity>
+                )}
               </View>
 
               {produtos.map((prod) => (
                 <View key={prod.id} style={s.card}>
                   <View style={s.rowBetween}>
+                    {prod.imagem_url ? <Image source={{ uri: prod.imagem_url }} style={s.fotoLista} /> : null}
                     <View style={{ flex: 1 }}>
                       <Text style={s.titulo}>{prod.nome}</Text>
                       <Text style={s.txt}>{prod.descricao}</Text>
@@ -242,7 +300,7 @@ export default function LojistaScreen() {
                     <Switch value={prod.disponivel} onValueChange={() => supabase.from('produtos').update({ disponivel: !prod.disponivel }).eq('id', prod.id).then(() => carregarProdutos(loja.id))} />
                   </View>
                   <View style={s.rowGap}>
-                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#555' }]} onPress={() => { setEditandoId(prod.id); setProdNome(prod.nome); setProdDesc(prod.descricao || ''); setProdPreco(String(prod.preco)); setProdCategoria(prod.categoria || 'Geral'); }}>
+                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#555' }]} onPress={() => { setEditandoId(prod.id); setProdNome(prod.nome); setProdDesc(prod.descricao || ''); setProdPreco(String(prod.preco)); setProdCategoria(prod.categoria || 'Geral'); setProdImagem(prod.imagem_url || null); }}>
                       <Text style={s.txtBranco}>Editar</Text>
                     </TouchableOpacity>
                     <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#C62828' }]} onPress={() => supabase.from('produtos').delete().eq('id', prod.id).then(() => carregarProdutos(loja.id))}>
@@ -258,10 +316,19 @@ export default function LojistaScreen() {
         {aba === 'config' && (
           <>
             {loja && (
-              <View style={[s.card, { borderLeftWidth: 5, borderLeftColor: Number(loja.saldo_carteira) >= 0 ? '#2E7D32' : '#C62828' }]}>
-                <Text style={s.titulo}>💰 Carteira Virtual (Compensação)</Text>
-                <Text style={s.saldo}>R$ {Number(loja.saldo_carteira).toFixed(2)}</Text>
-                <Text style={s.txt}>{Number(loja.saldo_carteira) >= 0 ? 'Saldo disponível para repasse via Pix.' : 'Comissões de vendas na entrega a abater nas próximas vendas online.'}</Text>
+              <View style={[s.card, { borderLeftWidth: 5, borderLeftColor: Number(loja.saldo_carteira) < 0 ? '#C62828' : '#2E7D32' }]}>
+                <Text style={s.titulo}>💰 Acerto com o SambaFood</Text>
+                <Text style={s.saldo}>R$ {Math.abs(Number(loja.saldo_carteira) || 0).toFixed(2)}</Text>
+                <Text style={s.txt}>
+                  {Number(loja.saldo_carteira) < 0
+                    ? 'Você deve ao SambaFood a comissão dos pedidos pagos na entrega.'
+                    : Number(loja.saldo_carteira) > 0
+                    ? 'O SambaFood te deve esse valor, dos cupons de desconto que passaram da comissão.'
+                    : 'Tudo acertado.'}
+                </Text>
+                <Text style={[s.txt, { marginTop: 6 }]}>
+                  Vendas pagas pelo app (Pix ou cartão) caem direto na sua conta Mercado Pago, com a comissão do SambaFood já descontada automaticamente.
+                </Text>
               </View>
             )}
 
@@ -273,20 +340,22 @@ export default function LojistaScreen() {
               </View>
               <TextInput style={s.input} placeholder="Nome do Estabelecimento" value={nomeLoja} onChangeText={setNomeLoja} />
               <TextInput style={s.input} placeholder="Categoria (Lanches, Pizzaria, Açaí...)" value={categoriaLoja} onChangeText={setCategoriaLoja} />
-              <TextInput style={s.input} placeholder="Sua Chave Pix para receber" value={chavePix} onChangeText={setChavePix} />
-                           <TouchableOpacity style={s.btnGps} onPress={capturarGpsLoja}>
+              <TouchableOpacity style={s.btnGps} onPress={capturarGpsLoja}>
                 <Text style={s.txtBranco}>{latLoja ? '📍 GPS Salvo (Atualizar)' : '📍 Marcar GPS da Loja'}</Text>
               </TouchableOpacity>
 
               {loja && (
                 <TouchableOpacity
-                  style={[s.btnGps, { backgroundColor: loja.mp_access_token ? '#2E7D32' : '#009EE3', marginTop: 8 }]}
+                  style={[s.btnGps, { backgroundColor: loja.mp_conectado ? '#2E7D32' : '#009EE3', marginTop: 8 }]}
                   onPress={conectarMercadoPago}
                 >
                   <Text style={s.txtBranco}>
-                    {loja.mp_access_token ? '✅ Mercado Pago Conectado (Split Ativo)' : '💳 Conectar Conta Mercado Pago'}
+                    {loja.mp_conectado ? '✅ Mercado Pago Conectado (Split Ativo)' : '💳 Conectar Conta Mercado Pago'}
                   </Text>
                 </TouchableOpacity>
+              )}
+              {loja && !loja.mp_conectado && (
+                <Text style={[s.txt, { marginTop: 6 }]}>Conecte sua conta Mercado Pago para receber os pagamentos online direto na sua conta.</Text>
               )}
             </View>
 
@@ -365,4 +434,7 @@ const s = StyleSheet.create({
   txtEscuro: { color: '#444', fontWeight: 'bold' },
   btnSair: { padding: 14, alignItems: 'center' },
   txtSair: { color: '#C62828', fontWeight: 'bold' },
+  fotoForm: { width: 90, height: 90, borderRadius: 10 },
+  fotoVazia: { backgroundColor: '#EEE', justifyContent: 'center', alignItems: 'center' },
+  fotoLista: { width: 64, height: 64, borderRadius: 8, marginRight: 12 },
 });

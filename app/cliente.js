@@ -1,12 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
-  ScrollView, Alert, ActivityIndicator, Linking, Clipboard,
+  ScrollView, Alert, ActivityIndicator, Linking, Clipboard, Image,
 } from 'react-native';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido } from '../lib/calculos';
+
+const STATUS_LABEL = {
+  aguardando_pagamento: 'Aguardando pagamento',
+  pendente: 'Recebido',
+  preparo: 'Em preparo',
+  saiu_entrega: 'Saiu para entrega',
+  entregue: 'Entregue',
+  cancelado: 'Cancelado',
+};
 
 export default function ClienteScreen() {
   const router = useRouter();
@@ -67,6 +76,7 @@ export default function ClienteScreen() {
     setLojaSelecionada(loja);
     setCarrinho([]);
     setCupomAplicado(null);
+    setMetodoPagamento(loja.mp_conectado ? 'pix_online' : 'entrega');
     const { data } = await supabase.from('produtos').select('*').eq('loja_id', loja.id).eq('disponivel', true);
     if (data) setProdutos(data);
   }
@@ -128,6 +138,9 @@ export default function ClienteScreen() {
 
     async function finalizarPedido() {
     if (carrinho.length === 0) return Alert.alert('Carrinho vazio', 'Adicione itens antes de pedir.');
+    if (metodoPagamento !== 'entrega' && !lojaSelecionada.mp_conectado) {
+      return Alert.alert('Pagamento online indisponível', 'Esta loja ainda só aceita pagamento na entrega.');
+    }
     if (!endereco.trim() || !latCliente) {
       return Alert.alert('Endereço obrigatório', 'Digite seu endereço e toque em "Marcar Minha Localização GPS".');
     }
@@ -155,9 +168,10 @@ export default function ClienteScreen() {
       .insert({
         cliente_id: userId,
         loja_id: lojaSelecionada.id,
-        status: 'pendente',
+        // Pedido online só vai para a loja depois que o Mercado Pago aprovar o pagamento (webhook)
+        status: metodoPagamento === 'entrega' ? 'pendente' : 'aguardando_pagamento',
         metodo_pagamento: metodoPagamento,
-        pago_online: metodoPagamento !== 'entrega',
+        pago_online: false,
         subtotal_produtos: resumo.subtotalProdutos,
         valor_entrega: resumo.valorEntrega,
         taxa_conveniencia: resumo.taxaConveniencia,
@@ -183,32 +197,36 @@ export default function ClienteScreen() {
       preco_unitario: i.preco,
     }));
     await supabase.from('pedido_itens').insert(itensInsert);
-      if (metodoPagamento === 'pix_online') {
-      const { data: { user } } = await supabase.auth.getUser();
-      const { data: pgto } = await supabase.functions.invoke('criar-pagamento-split', {
-        body: {
-          pedidoId: pedidoCriado.id,
-          metodoPagamento: 'pix_online',
-          emailCliente: user.email,
-        },
+    if (metodoPagamento !== 'entrega') {
+      const { data: pgto, error: erroPgto } = await supabase.functions.invoke('criar-pagamento-split', {
+        body: { pedidoId: pedidoCriado.id },
       });
+
       const codigoPix = pgto?.point_of_interaction?.transaction_data?.qr_code;
+      const linkCartao = pgto?.init_point;
+
+      if (erroPgto || (metodoPagamento === 'pix_online' && !codigoPix) || (metodoPagamento === 'cartao_online' && !linkCartao)) {
+        await supabase.from('pedidos').update({ status: 'cancelado' }).eq('id', pedidoCriado.id);
+        return Alert.alert('Pagamento não iniciado', 'Não foi possível gerar o pagamento no Mercado Pago. Tente de novo ou escolha pagar na entrega.');
+      }
+
       if (codigoPix) {
         setPixCopiaCola(codigoPix);
         Clipboard.setString(codigoPix);
-        Alert.alert('Pix Gerado e Copiado!', 'Cole no app do seu banco para pagar. Os 5% já são divididos automaticamente!');
+        Alert.alert('Pix gerado e copiado!', 'Cole no app do seu banco para pagar. A loja recebe o pedido assim que o pagamento for aprovado.');
+      } else {
+        Alert.alert('Pagamento com cartão', 'Você será levado ao Mercado Pago. A loja recebe o pedido assim que o pagamento for aprovado.');
+        Linking.openURL(linkCartao);
       }
     }
 
-
     if (cupomAplicado) {
-      await supabase
-        .from('cupons')
-        .update({ verba_utilizada: Number(cupomAplicado.verba_utilizada) + Number(resumo.descontoCupom) })
-        .eq('id', cupomAplicado.id);
+      await supabase.rpc('consumir_cupom', { p_codigo: cupomAplicado.codigo, p_valor: resumo.descontoCupom });
     }
 
-    Alert.alert('Pedido enviado!', 'Acompanhe o preparo e a entrega na aba "Meus Pedidos".');
+    if (metodoPagamento === 'entrega') {
+      Alert.alert('Pedido enviado!', 'Acompanhe o preparo e a entrega na aba "Meus Pedidos".');
+    }
     setCarrinho([]);
     setLojaSelecionada(null);
     setAba('pedidos');
@@ -226,7 +244,7 @@ export default function ClienteScreen() {
     valorEntrega: freteAtual.valor,
     metodoPagamento,
     descontoCupom: cupomAplicado ? cupomAplicado.valor_desconto : 0,
-    taxaComissaoPercent: configApp.taxa_pix_entrega,
+    taxaComissaoPercent: metodoPagamento === 'cartao_online' ? configApp.taxa_cartao_online : configApp.taxa_pix_entrega,
     taxaConvenienciaCartao: configApp.taxa_conveniencia_cartao,
   });
 
@@ -276,6 +294,7 @@ export default function ClienteScreen() {
               return (
                 <View key={prod.id} style={s.card}>
                   <View style={s.rowBetween}>
+                    {prod.imagem_url ? <Image source={{ uri: prod.imagem_url }} style={{ width: 72, height: 72, borderRadius: 8, marginRight: 12 }} /> : null}
                     <View style={{ flex: 1 }}>
                       <Text style={s.titulo}>{prod.nome}</Text>
                       <Text style={s.txt}>{prod.descricao}</Text>
@@ -332,7 +351,7 @@ export default function ClienteScreen() {
                     { id: 'pix_online', label: 'Pix App' },
                     { id: 'cartao_online', label: 'Cartão App' },
                     { id: 'entrega', label: 'Na Entrega' },
-                  ].map((m) => (
+                  ].filter((m) => m.id === 'entrega' || lojaSelecionada.mp_conectado).map((m) => (
                     <TouchableOpacity
                       key={m.id}
                       style={[s.btnPag, metodoPagamento === m.id && s.btnPagAtivo]}
@@ -369,11 +388,11 @@ export default function ClienteScreen() {
             <View key={p.id} style={s.card}>
               <View style={s.rowBetween}>
                 <Text style={s.titulo}>{p.lojas?.nome}</Text>
-                <Text style={s.badge}>{p.status.toUpperCase()}</Text>
+                <Text style={s.badge}>{(STATUS_LABEL[p.status] || p.status).toUpperCase()}</Text>
               </View>
               <Text style={s.txt}>Total pago: R$ {Number(p.total_cliente).toFixed(2)}</Text>
               <Text style={s.txt}>Endereço: {p.endereco_entrega}</Text>
-  {pixCopiaCola !== '' && p.status === 'pendente' && (
+  {pixCopiaCola !== '' && p.status === 'aguardando_pagamento' && (
     <TouchableOpacity
       style={[s.btnGps, { backgroundColor: '#009EE3', marginTop: 8 }]}
       onPress={() => { Clipboard.setString(pixCopiaCola); Alert.alert('Copiado!', 'Código Pix copiado.'); }}
@@ -385,7 +404,7 @@ export default function ClienteScreen() {
               {p.status === 'saiu_entrega' && p.entregador_lat && (
                 <TouchableOpacity
                   style={[s.btnGps, { marginTop: 8 }]}
-                  onPress={() => Linking.openURL('https://google.com' + p.entregador_lat + ',' + p.entregador_lng)}
+                  onPress={() => Linking.openURL('https://www.google.com/maps?q=' + p.entregador_lat + ',' + p.entregador_lng)}
                 >
                   <Text style={s.txtBranco}>🛵 Ver Entregador no Mapa ao Vivo</Text>
                 </TouchableOpacity>
