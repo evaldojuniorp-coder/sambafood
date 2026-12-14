@@ -318,6 +318,7 @@ export default function LojistaScreen() {
       `🧾 Pedido *#${p.id.slice(0, 6).toUpperCase()}*`,
       '',
       `👤 Cliente: *${p.perfis?.nome || '—'}*`,
+      p.perfis?.telefone ? `📞 WhatsApp do cliente (se der algo errado): ${p.perfis.telefone}` : null,
       `📍 Endereço: ${p.endereco_entrega}`,
       `🗺️ Rota no mapa: ${rota}`,
       '',
