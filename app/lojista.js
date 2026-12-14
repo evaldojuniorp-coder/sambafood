@@ -10,7 +10,9 @@ import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { avisar, confirmar } from '../lib/avisar';
 import ChatReclamacao from '../components/ChatReclamacao';
-import { registrarAvisosLoja } from '../lib/notificacoes';
+import { registrarAvisosLoja, desligarAvisosLoja } from '../lib/notificacoes';
+import ChatPedido from '../components/ChatPedido';
+import { abrirWhatsApp } from '../lib/contato';
 
 const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const HORARIOS_PADRAO = Object.fromEntries(DIAS.map((_, i) => [String(i), { abre: '18:00', fecha: '23:00', fechado: false }]));
@@ -23,6 +25,8 @@ export default function LojistaScreen() {
   const [loja, setLoja] = useState(null);
 
   const [nomeLoja, setNomeLoja] = useState('');
+  const [whatsappLoja, setWhatsappLoja] = useState('');
+  const [chatPedido, setChatPedido] = useState(null); // pedido com a conversa aberta
   const [categoriaLoja, setCategoriaLoja] = useState('Lanches');
   const [latLoja, setLatLoja] = useState(null);
   const [lngLoja, setLngLoja] = useState(null);
@@ -79,6 +83,7 @@ export default function LojistaScreen() {
     if (data) {
       setLoja(data);
       setNomeLoja(data.nome);
+      setWhatsappLoja(data.whatsapp || '');
       setCategoriaLoja(data.categoria || 'Lanches');
       setLatLoja(data.latitude);
       setLngLoja(data.longitude);
@@ -113,6 +118,13 @@ export default function LojistaScreen() {
       'postgres_changes',
       { event: '*', schema: 'public', table: 'reclamacoes', filter: `loja_id=eq.${lojaId}` },
       () => carregarReclamacoes(lojaId)
+    ).on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'mensagens_pedido' },
+      (ev) => {
+        const quem = ev.new?.autor_tipo;
+        if (quem && quem !== 'loja') avisar(quem === 'entregador' ? '💬 Mensagem do motoboy' : '💬 Mensagem do cliente', ev.new.texto || '');
+      }
     ).subscribe();
   }
 
@@ -168,13 +180,14 @@ export default function LojistaScreen() {
     const preco = parseFloat(addPreco.replace(',', '.'));
     if (!nome || isNaN(preco) || preco < 0) return avisar('Falta informação', 'Digite o nome do adicional e o preço (ex.: 5,00).');
     const { error } = await supabase.from('produto_adicionais').insert({ produto_id: produtoId, loja_id: loja.id, nome, preco });
-    if (error) return avisar('Erro', 'Não foi possível salvar o adicional.');
+    if (error) return avisar('Erro ao salvar adicional', error.message || 'Tente de novo em alguns instantes.');
     setAddNome(''); setAddPreco('');
     carregarProdutos(loja.id);
   }
 
   async function excluirAdicional(id) {
-    await supabase.from('produto_adicionais').delete().eq('id', id);
+    const { error } = await supabase.from('produto_adicionais').delete().eq('id', id);
+    if (error) return avisar('Erro ao remover', error.message || 'Tente de novo.');
     carregarProdutos(loja.id);
   }
 
@@ -201,6 +214,7 @@ export default function LojistaScreen() {
     }
     const dados = {
       dono_id: userId, nome: nomeLoja.trim(), categoria: categoriaLoja.trim(),
+      whatsapp: whatsappLoja.trim() || null,
       latitude: latLoja, longitude: lngLoja, aberta,
       horario_auto: horarioAuto, horarios, aceita_retirada: aceitaRetirada,
       tipo_frete: tipoFrete,
@@ -304,7 +318,7 @@ export default function LojistaScreen() {
       `🧾 Pedido *#${p.id.slice(0, 6).toUpperCase()}*`,
       '',
       `👤 Cliente: *${p.perfis?.nome || '—'}*`,
-      p.perfis?.telefone ? `📞 Telefone: ${p.perfis.telefone}` : null,
+      p.perfis?.telefone ? `📞 WhatsApp do cliente (se der algo errado): ${p.perfis.telefone}` : null,
       `📍 Endereço: ${p.endereco_entrega}`,
       `🗺️ Rota no mapa: ${rota}`,
       '',
@@ -314,7 +328,8 @@ export default function LojistaScreen() {
       pagamento,
       '',
       'Na entrega, confirme o nome do cliente e o número do pedido.',
-      `📡 Rastreio ao vivo (app SambaFood): ${rastreio}`,
+      `📡 Rastreio ao vivo e mensagens para o cliente (app SambaFood): ${rastreio}`,
+      'Não achou o endereço? Abra o link acima e toque em "Mensagem para o cliente".',
     ].filter((l) => l !== null).join('\n');
     Linking.openURL(`https://wa.me/?text=${encodeURIComponent(msg)}`);
   }
@@ -336,7 +351,7 @@ export default function LojistaScreen() {
     <View style={s.container}>
       <View style={s.tabs}>
         {['pedidos', 'cardapio', 'cupons', 'reclamacoes', 'config'].map((t) => (
-          <TouchableOpacity key={t} style={[s.tab, aba === t && s.tabAtiva]} onPress={() => { setAba(t); setReclamacaoAberta(null); }}>
+          <TouchableOpacity key={t} style={[s.tab, aba === t && s.tabAtiva]} onPress={() => { setAba(t); setReclamacaoAberta(null); setChatPedido(null); }}>
             <Text style={[s.tabTxt, aba === t && s.tabTxtAtiva]}>
               {{ pedidos: 'Pedidos', cardapio: 'Cardápio', cupons: 'Cupons', reclamacoes: `Reclamações${reclamacoes.filter((r) => r.status !== 'resolvida').length ? ` (${reclamacoes.filter((r) => r.status !== 'resolvida').length})` : ''}`, config: 'Loja' }[t]}
             </Text>
@@ -345,7 +360,15 @@ export default function LojistaScreen() {
       </View>
 
       <ScrollView contentContainerStyle={s.scroll}>
-        {aba === 'pedidos' && (
+        {aba === 'pedidos' && chatPedido && (
+          <ChatPedido
+            pedidoId={chatPedido.id}
+            quem="loja"
+            titulo={`Conversa • Pedido #${chatPedido.id.slice(0, 6).toUpperCase()} • ${chatPedido.perfis?.nome || 'Cliente'}`}
+            onVoltar={() => setChatPedido(null)}
+          />
+        )}
+        {aba === 'pedidos' && !chatPedido && (
           !loja ? <Text style={s.aviso}>Cadastre sua loja na aba "Loja & Frete".</Text> :
           pedidos.length === 0 ? <Text style={s.aviso}>Nenhum pedido recebido.</Text> :
           pedidos.map((p) => (
@@ -354,7 +377,17 @@ export default function LojistaScreen() {
                 <Text style={s.titulo}>Pedido #{p.id.slice(0, 6).toUpperCase()}</Text>
                 <Text style={s.badge}>{p.status.toUpperCase()}</Text>
               </View>
-              <Text style={s.txt}>👤 {p.perfis?.nome} ({p.perfis?.telefone})</Text>
+              <Text style={s.txt}>👤 {p.perfis?.nome}{p.perfis?.telefone ? ` • 📱 ${p.perfis.telefone}` : ''}</Text>
+              <View style={s.rowGap}>
+                <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#F57C00' }]} onPress={() => setChatPedido(p)}>
+                  <Text style={s.txtBranco}>💬 Mensagem ao cliente</Text>
+                </TouchableOpacity>
+                {p.perfis?.telefone ? (
+                  <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#25D366' }]} onPress={() => abrirWhatsApp(p.perfis.telefone, `Olá, ${p.perfis?.nome || ''}! Aqui é da ${loja.nome}, sobre o seu pedido #${p.id.slice(0, 6).toUpperCase()} no SambaFood.`)}>
+                    <Text style={s.txtBranco}>WhatsApp do cliente</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
               {p.tipo_entrega === 'retirada'
                 ? <Text style={[s.txt, { fontWeight: 'bold', color: '#1E88E5' }]}>🏃 CLIENTE VEM BUSCAR NA LOJA</Text>
                 : <Text style={s.txt}>📍 {p.endereco_entrega}</Text>}
@@ -594,6 +627,8 @@ export default function LojistaScreen() {
                 </View>
               )}
               <TextInput style={s.input} placeholder="Nome do Estabelecimento" value={nomeLoja} onChangeText={setNomeLoja} />
+              <TextInput style={s.input} placeholder="WhatsApp da loja (ex.: 21 99999-9999)" keyboardType="phone-pad" value={whatsappLoja} onChangeText={setWhatsappLoja} />
+              <Text style={[s.txt, { marginTop: 0, marginBottom: 8 }]}>O cliente vê esse número para falar com a loja.</Text>
               <TextInput style={s.input} placeholder="Categoria (Lanches, Pizzaria, Açaí...)" value={categoriaLoja} onChangeText={setCategoriaLoja} />
               <TouchableOpacity style={s.btnGps} onPress={capturarGpsLoja}>
                 <Text style={s.txtBranco}>{latLoja ? '📍 GPS Salvo (Atualizar)' : '📍 Marcar GPS da Loja'}</Text>
@@ -649,7 +684,7 @@ export default function LojistaScreen() {
               </TouchableOpacity>
             </View>
 
-            <TouchableOpacity style={s.btnSair} onPress={() => supabase.auth.signOut().then(() => router.replace('/'))}>
+            <TouchableOpacity style={s.btnSair} onPress={async () => { await desligarAvisosLoja(); await supabase.auth.signOut(); router.replace('/'); }}>
               <Text style={s.txtSair}>Sair da Conta</Text>
             </TouchableOpacity>
           </>

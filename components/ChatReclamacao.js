@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
 import { supabase } from '../lib/supabase';
 import { avisar, confirmar } from '../lib/avisar';
+import { abrirWhatsApp, abrirEmailSuporte, EMAIL_SUPORTE } from '../lib/contato';
 
 const STATUS = {
   aberta: 'Em conversa com a loja',
@@ -28,7 +29,7 @@ export default function ChatReclamacao({ reclamacaoId, quem, onVoltar }) {
   }, [reclamacaoId]);
 
   async function carregar() {
-    const { data: r } = await supabase.from('reclamacoes').select('*, lojas(nome), pedidos(total_cliente, criado_em)').eq('id', reclamacaoId).single();
+    const { data: r } = await supabase.from('reclamacoes').select('*, lojas(nome, whatsapp), pedidos(total_cliente, criado_em)').eq('id', reclamacaoId).single();
     if (r) setRecl(r);
     const { data: m } = await supabase.from('mensagens_reclamacao').select('*').eq('reclamacao_id', reclamacaoId).order('criado_em');
     if (m) setMensagens(m);
@@ -107,6 +108,23 @@ export default function ChatReclamacao({ reclamacaoId, quem, onVoltar }) {
               </TouchableOpacity>
             )}
           </View>
+        </View>
+      )}
+
+      {quem === 'cliente' && (
+        <View style={s.card}>
+          <Text style={s.titulo}>Outras formas de contato</Text>
+          {recl.lojas?.whatsapp ? (
+            <TouchableOpacity style={[s.btn, { backgroundColor: '#25D366' }]} onPress={() => abrirWhatsApp(recl.lojas.whatsapp, `Olá! Sobre o meu pedido #${recl.pedido_id.slice(0, 6).toUpperCase()} no SambaFood.`)}>
+              <Text style={s.txtBranco}>Falar com o dono da loja no WhatsApp</Text>
+            </TouchableOpacity>
+          ) : (
+            <Text style={s.txt}>Esta loja ainda não cadastrou WhatsApp. Use a conversa acima.</Text>
+          )}
+          <Text style={[s.txt, { marginTop: 12 }]}>Teve um problema e não conseguiu resolver com a loja? Fale com o criador do SambaFood: {EMAIL_SUPORTE}</Text>
+          <TouchableOpacity style={[s.btn, { backgroundColor: '#333' }]} onPress={() => abrirEmailSuporte(`Reclamação - Pedido #${recl.pedido_id.slice(0, 6).toUpperCase()}`, `Loja: ${recl.lojas?.nome || ''}\nO que aconteceu: `)}>
+            <Text style={s.txtBranco}>✉️ Escrever para o SambaFood</Text>
+          </TouchableOpacity>
         </View>
       )}
 
