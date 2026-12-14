@@ -1,14 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
 import * as Location from 'expo-location';
 import { useLocalSearchParams } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { avisar } from '../lib/avisar';
+import ChatPedido from '../components/ChatPedido';
 
 export default function EntregadorScreen() {
   const { token } = useLocalSearchParams();
   const [ativo, setAtivo] = useState(false);
   const [entregue, setEntregue] = useState(false);
+  const [chatAberto, setChatAberto] = useState(false);
 
   async function confirmarEntrega() {
     const ok = typeof window !== 'undefined' && window.confirm
@@ -45,7 +47,7 @@ export default function EntregadorScreen() {
   }, [ativo, token]);
 
   return (
-    <View style={s.container}>
+    <ScrollView contentContainerStyle={s.container}>
       <Text style={s.titulo}>🛵 Modo Entregador SambaFood</Text>
       <Text style={s.txt}>
         {ativo ? 'Transmitindo sua localização em tempo real para o cliente...' : 'Toque abaixo para iniciar a entrega.'}
@@ -63,14 +65,27 @@ export default function EntregadorScreen() {
           <Text style={s.btnTxt}>✅ Entreguei o pedido</Text>
         </TouchableOpacity>
       )}
-    </View>
+
+      {token ? (
+        <View style={{ alignSelf: 'stretch', marginTop: 24 }}>
+          <TouchableOpacity style={[s.btn, { backgroundColor: '#F57C00' }]} onPress={() => setChatAberto(!chatAberto)}>
+            <Text style={s.btnTxt}>{chatAberto ? 'Fechar mensagens' : '💬 Mensagem para o cliente'}</Text>
+          </TouchableOpacity>
+          {chatAberto && (
+            <View style={{ marginTop: 12 }}>
+              <ChatPedido quem="entregador" token={String(token)} titulo="Conversa com o cliente" fechado={entregue} />
+            </View>
+          )}
+        </View>
+      ) : null}
+    </ScrollView>
   );
 }
 
 const s = StyleSheet.create({
-  container: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: '#F5F5F5' },
+  container: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: '#F5F5F5' },
   titulo: { fontSize: 22, fontWeight: 'bold', marginBottom: 12, color: '#222' },
   txt: { textAlign: 'center', color: '#555', fontSize: 16, marginBottom: 24 },
-  btn: { paddingVertical: 16, paddingHorizontal: 32, borderRadius: 12 },
+  btn: { paddingVertical: 16, paddingHorizontal: 32, borderRadius: 12, alignItems: 'center' },
   btnTxt: { color: '#FFF', fontWeight: 'bold', fontSize: 16 },
 });

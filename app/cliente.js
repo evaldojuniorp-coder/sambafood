@@ -8,6 +8,8 @@ import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { avisar, confirmar } from '../lib/avisar';
 import ChatReclamacao from '../components/ChatReclamacao';
+import ChatPedido from '../components/ChatPedido';
+import { abrirWhatsApp, abrirEmailSuporte, EMAIL_SUPORTE } from '../lib/contato';
 import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido, comAbertaAgora } from '../lib/calculos';
 
 const STATUS_LABEL = {
@@ -29,7 +31,7 @@ function rotuloStatus(status, tipo) {
 
 export default function ClienteScreen() {
   const router = useRouter();
-  const [aba, setAba] = useState('lojas'); // 'lojas' | 'pedidos'
+  const [aba, setAba] = useState('lojas'); // 'lojas' | 'pedidos' | 'conta'
   const [carregando, setCarregando] = useState(true);
   const [userId, setUserId] = useState(null);
   const [configApp, setConfigApp] = useState({ taxa_pix_entrega: 5, taxa_cartao_online: 5, taxa_conveniencia_cartao: 1 });
@@ -70,6 +72,12 @@ export default function ClienteScreen() {
   const [pedidoExpandido, setPedidoExpandido] = useState(null);
   const [notas, setNotas] = useState({}); // pedido_id -> { nota, comentario }
 
+  // Conversa do pedido e Minha Conta
+  const [chatPedido, setChatPedido] = useState(null);
+  const [perfil, setPerfil] = useState(null);
+  const [novoTelefone, setNovoTelefone] = useState('');
+  const [salvandoTel, setSalvandoTel] = useState(false);
+
   useEffect(() => { iniciar(); }, []);
 
   async function iniciar() {
@@ -85,6 +93,7 @@ export default function ClienteScreen() {
     escutarCupons();
     await carregarMeusPedidos(user.id);
     await carregarReclamacoes(user.id);
+    await carregarPerfil(user.id);
     escutarMeusPedidos(user.id);
     setCarregando(false);
   }
@@ -94,7 +103,30 @@ export default function ClienteScreen() {
       'postgres_changes',
       { event: 'UPDATE', schema: 'public', table: 'pedidos', filter: `cliente_id=eq.${uid}` },
       () => carregarMeusPedidos(uid)
+    ).on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'mensagens_pedido' },
+      (ev) => {
+        const quem = ev.new?.autor_tipo;
+        if (quem && quem !== 'cliente') avisar(quem === 'entregador' ? '💬 Mensagem do motoboy' : '💬 Mensagem da loja', `${ev.new.texto || ''}\n\nVeja em "Meus Pedidos" > Falar com a loja.`);
+      }
     ).subscribe();
+  }
+
+  async function carregarPerfil(uid) {
+    const { data } = await supabase.from('perfis').select('nome, telefone').eq('id', uid).single();
+    if (data) { setPerfil(data); setNovoTelefone(data.telefone || ''); }
+  }
+
+  async function salvarTelefone() {
+    const digitos = novoTelefone.replace(/\D/g, '');
+    if (digitos.length < 10 || digitos.length > 13) return avisar('Número inválido', 'Digite o DDD e o número, ex.: 21 99999-9999.');
+    setSalvandoTel(true);
+    const { data, error } = await supabase.rpc('atualizar_meu_telefone', { p_telefone: novoTelefone.trim() });
+    setSalvandoTel(false);
+    if (error || !data) return avisar('Não foi possível salvar', error?.message || 'Tente de novo em alguns instantes.');
+    avisar('WhatsApp atualizado!', 'As lojas já veem o seu número novo.');
+    carregarPerfil(userId);
   }
 
 
@@ -267,7 +299,7 @@ export default function ClienteScreen() {
   async function carregarMeusPedidos(uid) {
     const { data } = await supabase
       .from('pedidos')
-      .select('*, lojas(nome), pedido_itens(*)')
+      .select('*, lojas(nome, whatsapp), pedido_itens(*)')
       .eq('cliente_id', uid)
       .order('criado_em', { ascending: false });
     if (data) setMeusPedidos(data);
@@ -427,8 +459,11 @@ export default function ClienteScreen() {
         <TouchableOpacity style={[s.tab, aba === 'lojas' && s.tabAtiva]} onPress={() => { setAba('lojas'); setLojaSelecionada(null); }}>
           <Text style={[s.tabTxt, aba === 'lojas' && s.tabTxtAtiva]}>Lojas</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={[s.tab, aba === 'pedidos' && s.tabAtiva]} onPress={() => setAba('pedidos')}>
+        <TouchableOpacity style={[s.tab, aba === 'pedidos' && s.tabAtiva]} onPress={() => { setAba('pedidos'); setChatPedido(null); }}>
           <Text style={[s.tabTxt, aba === 'pedidos' && s.tabTxtAtiva]}>Meus Pedidos</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={[s.tab, aba === 'conta' && s.tabAtiva]} onPress={() => setAba('conta')}>
+          <Text style={[s.tabTxt, aba === 'conta' && s.tabTxtAtiva]}>Minha Conta</Text>
         </TouchableOpacity>
       </View>
 
@@ -650,7 +685,41 @@ export default function ClienteScreen() {
           <ChatReclamacao reclamacaoId={reclamacaoAberta} quem="cliente" onVoltar={() => { setReclamacaoAberta(null); carregarReclamacoes(userId); }} />
         )}
 
-        {aba === 'pedidos' && !reclamacaoAberta && (
+        {aba === 'pedidos' && !reclamacaoAberta && chatPedido && (
+          <ChatPedido
+            pedidoId={chatPedido.id}
+            quem="cliente"
+            titulo={`Conversa com ${chatPedido.lojas?.nome || 'a loja'} • Pedido #${chatPedido.id.slice(0, 6).toUpperCase()}`}
+            onVoltar={() => setChatPedido(null)}
+            fechado={chatPedido.status === 'cancelado'}
+          />
+        )}
+
+        {aba === 'conta' && (
+          <>
+            <View style={s.card}>
+              <Text style={s.titulo}>👤 {perfil?.nome || 'Minha conta'}</Text>
+              <Text style={s.txt}>Seu WhatsApp aparece para a loja do seu pedido, para ela falar com você se precisar.</Text>
+              <TextInput style={[s.input, { marginTop: 10 }]} placeholder="WhatsApp com DDD (ex.: 21 99999-9999)" keyboardType="phone-pad" value={novoTelefone} onChangeText={setNovoTelefone} />
+              <TouchableOpacity style={[s.btnPrincipal, salvandoTel && { opacity: 0.6 }]} onPress={salvarTelefone} disabled={salvandoTel}>
+                <Text style={s.txtBranco}>Salvar WhatsApp</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={s.card}>
+              <Text style={s.titulo}>🆘 Ajuda</Text>
+              <Text style={s.txt}>Problema com um pedido? Em "Meus Pedidos", toque em "Falar com a loja" ou no WhatsApp da loja.</Text>
+              <Text style={s.txt}>Se não conseguiu resolver com a loja, fale com o SambaFood: {EMAIL_SUPORTE}</Text>
+              <TouchableOpacity style={[s.btnPrincipal, { backgroundColor: '#333' }]} onPress={() => abrirEmailSuporte('Suporte SambaFood', `Meu nome: ${perfil?.nome || ''}\nO que aconteceu: `)}>
+                <Text style={s.txtBranco}>✉️ Escrever para o SambaFood</Text>
+              </TouchableOpacity>
+            </View>
+            <TouchableOpacity style={s.btnSair} onPress={() => supabase.auth.signOut().then(() => router.replace('/'))}>
+              <Text style={s.txtSair}>Sair da Conta</Text>
+            </TouchableOpacity>
+          </>
+        )}
+
+        {aba === 'pedidos' && !reclamacaoAberta && !chatPedido && (
           meusPedidos.length === 0 ? <Text style={s.aviso}>Você ainda não fez nenhum pedido.</Text> :
           meusPedidos.map((p) => (
             <View key={p.id} style={s.card}>
@@ -730,6 +799,19 @@ export default function ClienteScreen() {
       <Text style={s.txtBranco}>📋 Copiar Código Pix Copia e Cola</Text>
     </TouchableOpacity>
   )}
+
+              {!['aguardando_pagamento', 'cancelado'].includes(p.status) && (
+                <View style={[s.rowGap, { marginTop: 8 }]}>
+                  <TouchableOpacity style={[s.btnGps, { flex: 1, backgroundColor: '#F57C00' }]} onPress={() => setChatPedido(p)}>
+                    <Text style={s.txtBranco}>💬 Falar com a loja</Text>
+                  </TouchableOpacity>
+                  {p.lojas?.whatsapp ? (
+                    <TouchableOpacity style={[s.btnGps, { flex: 1, backgroundColor: '#25D366' }]} onPress={() => abrirWhatsApp(p.lojas.whatsapp, `Olá! Sobre o meu pedido #${p.id.slice(0, 6).toUpperCase()} no SambaFood.`)}>
+                      <Text style={s.txtBranco}>WhatsApp da loja</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              )}
 
               {!['aguardando_pagamento', 'cancelado'].includes(p.status) && (
                 <TouchableOpacity style={[s.btnGps, { backgroundColor: minhasReclamacoes[p.id] ? '#555' : '#FFF', borderWidth: 1, borderColor: '#555', marginTop: 8 }]} onPress={() => abrirReclamacao(p)}>
