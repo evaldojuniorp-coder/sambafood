@@ -9,7 +9,7 @@ import { supabase } from '../lib/supabase';
 import { avisar, confirmar } from '../lib/avisar';
 import ChatPedido from '../components/ChatPedido';
 import { EMAIL_SUPORTE } from '../lib/contato';
-import { COLUNAS_LOJA } from '../lib/lojas';
+import { COLUNAS_LOJA, lojaVisivel } from '../lib/lojas';
 import { registrarAvisosCliente, desligarAvisosCliente } from '../lib/notificacoes';
 import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido, comAbertaAgora } from '../lib/calculos';
 
@@ -36,6 +36,7 @@ export default function ClienteScreen() {
   const [carregando, setCarregando] = useState(true);
   const [userId, setUserId] = useState(null);
   const [configApp, setConfigApp] = useState({ taxa_pix_entrega: 5, taxa_cartao_online: 5, taxa_conveniencia_cartao: 1 });
+  const exigirMp = useRef(false); // admin ligou "só lojas com Mercado Pago"
 
   // Lojas, Cardápio e Carrinho
   const [lojas, setLojas] = useState([]);
@@ -85,6 +86,7 @@ export default function ClienteScreen() {
 
     const { data: cfg } = await supabase.from('config_app').select('*').eq('id', 1).single();
     if (cfg) setConfigApp(cfg);
+    exigirMp.current = !!cfg?.exigir_mp;
 
     await carregarLojas();
     await carregarCupons();
@@ -155,12 +157,12 @@ export default function ClienteScreen() {
     const termo = `%${t}%`;
     const [{ data: ls }, { data: ps }] = await Promise.all([
       supabase.from('lojas').select(COLUNAS_LOJA).eq('ativa', true).or(`nome.ilike.${termo},categoria.ilike.${termo}`).limit(20),
-      supabase.from('produtos').select('*, lojas(id, nome, aberta, ativa, horario_auto, horario_abre, horario_fecha)').eq('disponivel', true)
+      supabase.from('produtos').select('*, lojas(id, nome, aberta, ativa, mp_conectado, entrega_bloqueada, horario_auto, horario_abre, horario_fecha)').eq('disponivel', true)
         .or(`nome.ilike.${termo},descricao.ilike.${termo},categoria.ilike.${termo}`).limit(40),
     ]);
     if (ultimaBusca.current !== t) return; // chegou resposta de uma busca antiga
-    const lojasRes = (ls || []).map(comAbertaAgora).sort((a, b) => Number(b.aberta) - Number(a.aberta) || a.nome.localeCompare(b.nome));
-    const produtosRes = (ps || []).filter((p) => p.lojas?.ativa).map((p) => ({ ...p, lojas: comAbertaAgora(p.lojas) }))
+    const lojasRes = (ls || []).filter((l) => lojaVisivel(l, exigirMp.current)).map(comAbertaAgora).sort((a, b) => Number(b.aberta) - Number(a.aberta) || a.nome.localeCompare(b.nome));
+    const produtosRes = (ps || []).filter((p) => lojaVisivel(p.lojas, exigirMp.current)).map((p) => ({ ...p, lojas: comAbertaAgora(p.lojas) }))
       .sort((a, b) => Number(b.lojas.aberta) - Number(a.lojas.aberta) || Number(a.preco) - Number(b.preco));
     setResultado({ lojas: lojasRes, produtos: produtosRes });
   }
@@ -192,7 +194,7 @@ export default function ClienteScreen() {
 
   async function carregarLojas() {
     const { data } = await supabase.from('lojas').select(COLUNAS_LOJA).eq('ativa', true);
-    if (data) setLojas(data.map(comAbertaAgora).sort((a, b) => Number(b.aberta) - Number(a.aberta)));
+    if (data) setLojas(data.filter((l) => lojaVisivel(l, exigirMp.current)).map(comAbertaAgora).sort((a, b) => Number(b.aberta) - Number(a.aberta)));
   }
 
   async function abrirLoja(loja) {
@@ -302,6 +304,9 @@ export default function ClienteScreen() {
   async function enviarPedido() {
     if (!comAbertaAgora(lojaSelecionada).aberta) return avisar('Loja fechada', 'Esta loja não está recebendo pedidos agora.');
     if (carrinho.length === 0) return avisar('Carrinho vazio', 'Adicione itens antes de pedir.');
+    if (metodoPagamento === 'entrega' && lojaSelecionada.entrega_bloqueada) {
+      return avisar('Pagamento na entrega indisponível', 'Esta loja só aceita pagamento pelo app.');
+    }
     if (metodoPagamento !== 'entrega' && !lojaSelecionada.mp_conectado) {
       return avisar('Pagamento online indisponível', 'Esta loja ainda só aceita pagamento na entrega.');
     }
@@ -633,7 +638,7 @@ export default function ClienteScreen() {
                     { id: 'pix_online', label: 'Pix App' },
                     { id: 'cartao_online', label: 'Cartão App' },
                     { id: 'entrega', label: retiradaAtual ? 'Na Retirada' : 'Na Entrega' },
-                  ].filter((m) => m.id === 'entrega' || lojaSelecionada.mp_conectado).map((m) => (
+                  ].filter((m) => (m.id === 'entrega' ? !lojaSelecionada.entrega_bloqueada : lojaSelecionada.mp_conectado)).map((m) => (
                     <TouchableOpacity
                       key={m.id}
                       style={[s.btnPag, metodoPagamento === m.id && s.btnPagAtivo]}

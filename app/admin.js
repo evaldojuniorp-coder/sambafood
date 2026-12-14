@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
-  ScrollView, Alert, ActivityIndicator,
+  ScrollView, Alert, ActivityIndicator, Switch,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
@@ -14,6 +14,7 @@ export default function AdminScreen() {
   const [lojas, setLojas] = useState([]);
   const [cupons, setCupons] = useState([]);
   const [lucroTotal, setLucroTotal] = useState(0);
+  const [exigirMp, setExigirMp] = useState(false);
 
   const [codigo, setCodigo] = useState('');
   const [desconto, setDesconto] = useState('');
@@ -26,6 +27,8 @@ export default function AdminScreen() {
     setCarregando(true);
     const { data: listaLojas } = await supabase.from('lojas').select(COLUNAS_LOJA).order('nome');
     const { data: saldos } = await supabase.rpc('saldos_lojas');
+    const { data: cfg } = await supabase.from('config_app').select('exigir_mp').eq('id', 1).single();
+    setExigirMp(!!cfg?.exigir_mp);
     const saldoPorLoja = Object.fromEntries((saldos || []).map((x) => [x.id, x.saldo_carteira]));
     if (listaLojas) setLojas(listaLojas.map((l) => ({ ...l, saldo_carteira: saldoPorLoja[l.id] ?? 0 })));
 
@@ -71,6 +74,38 @@ export default function AdminScreen() {
     carregarDados();
   }
 
+  async function trocarExigirMp(valor) {
+    const texto = valor
+      ? 'Lojas sem Mercado Pago somem para os clientes e não recebem pedidos novos.'
+      : 'Lojas sem Mercado Pago voltam a aparecer (só com pagamento na entrega). Bom para testes.';
+    if (!(await confirmar(valor ? 'Exigir Mercado Pago?' : 'Liberar lojas sem Mercado Pago?', texto, valor ? 'Exigir' : 'Liberar'))) return;
+    const { error } = await supabase.from('config_app').update({ exigir_mp: valor }).eq('id', 1);
+    if (error) return avisar('Erro', 'Não foi possível mudar. Tente de novo.');
+    setExigirMp(valor);
+  }
+
+  async function trocarEntrega(loja) {
+    const bloquear = !loja.entrega_bloqueada;
+    const texto = bloquear
+      ? `${loja.nome} não vai mais poder receber pedidos pagos na entrega, só pelo app.`
+      : `${loja.nome} volta a receber pedidos pagos na entrega.`;
+    if (!(await confirmar(bloquear ? 'Bloquear pagamento na entrega?' : 'Liberar pagamento na entrega?', texto, bloquear ? 'Bloquear' : 'Liberar'))) return;
+    const { error } = await supabase.from('lojas').update({ entrega_bloqueada: bloquear }).eq('id', loja.id);
+    if (error) return avisar('Erro', 'Não foi possível mudar. Tente de novo.');
+    carregarDados();
+  }
+
+  async function trocarAtiva(loja) {
+    const remover = loja.ativa;
+    const texto = remover
+      ? `${loja.nome} some do app e não recebe pedidos novos. O histórico e o saldo continuam guardados, e você pode trazer a loja de volta depois.`
+      : `${loja.nome} volta a aparecer para os clientes.`;
+    if (!(await confirmar(remover ? 'Remover loja do app?' : 'Trazer loja de volta?', texto, remover ? 'Remover' : 'Trazer de volta'))) return;
+    const { error } = await supabase.from('lojas').update({ ativa: !remover }).eq('id', loja.id);
+    if (error) return avisar('Erro', 'Não foi possível mudar. Tente de novo.');
+    carregarDados();
+  }
+
   async function registrarAcerto(loja) {
     const saldo = Number(loja.saldo_carteira);
     const texto = saldo > 0
@@ -106,6 +141,14 @@ export default function AdminScreen() {
         </TouchableOpacity>
       </View>
 
+      <View style={s.card}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={[s.titulo, { flex: 1 }]}>Só mostrar lojas com Mercado Pago</Text>
+          <Switch value={exigirMp} onValueChange={trocarExigirMp} />
+        </View>
+        <Text style={s.txt}>{exigirMp ? 'Ligado: loja sem Mercado Pago não aparece para os clientes.' : 'Desligado: bom para testes. Ligue quando começar o piloto.'}</Text>
+      </View>
+
       <Text style={s.secao}>Cupons</Text>
       {cupons.map((c) => (
         <View key={c.id} style={[s.card, !c.ativo && { opacity: 0.55 }]}>
@@ -127,6 +170,8 @@ export default function AdminScreen() {
           <View key={l.id} style={s.card}>
             <Text style={s.titulo}>{l.nome}</Text>
             <Text style={s.txt}>Mercado Pago: {l.mp_conectado ? 'Conectado' : 'Não conectado'}</Text>
+            {!l.ativa && <Text style={[s.txt, { color: '#C62828', fontWeight: 'bold' }]}>Removida do app</Text>}
+            {l.entrega_bloqueada && <Text style={[s.txt, { color: '#C62828', fontWeight: 'bold' }]}>Pagamento na entrega bloqueado</Text>}
             <Text style={{ fontSize: 18, fontWeight: 'bold', color: saldo > 0 ? '#C62828' : saldo < 0 ? '#2E7D32' : '#555', marginVertical: 6 }}>
               {saldo > 0 ? `Você paga R$ ${saldo.toFixed(2)} à loja` : saldo < 0 ? `A loja te paga R$ ${Math.abs(saldo).toFixed(2)}` : 'Tudo acertado'}
             </Text>
@@ -136,6 +181,14 @@ export default function AdminScreen() {
                 <Text style={s.txtBranco}>Pix feito — marcar como pago</Text>
               </TouchableOpacity>
             )}
+            <View style={[s.rowGap, { marginTop: 8 }]}>
+              <TouchableOpacity style={[s.btnZerar, { flex: 1, backgroundColor: l.entrega_bloqueada ? '#2E7D32' : '#E65100' }]} onPress={() => trocarEntrega(l)}>
+                <Text style={s.txtBranco}>{l.entrega_bloqueada ? 'Liberar pagar na entrega' : 'Bloquear pagar na entrega'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[s.btnZerar, { flex: 1, backgroundColor: l.ativa ? '#C62828' : '#2E7D32' }]} onPress={() => trocarAtiva(l)}>
+                <Text style={s.txtBranco}>{l.ativa ? 'Remover loja' : 'Trazer loja de volta'}</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         );
       })}
