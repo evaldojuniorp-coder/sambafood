@@ -235,9 +235,30 @@ export default function LojistaScreen() {
   }
 
   function enviarParaMotoboy(p) {
-    const mapa = `https://www.google.com/maps?q=${p.cliente_lat},${p.cliente_lng}`;
+    const destino = p.cliente_lat ? `${p.cliente_lat},${p.cliente_lng}` : encodeURIComponent(p.endereco_entrega || '');
+    const rota = `https://www.google.com/maps/dir/?api=1&destination=${destino}`;
     const rastreio = `sambafood://entregador?token=${p.token_entregador}`;
-    const msg = `🛵 *ENTREGA - ${loja.nome}*\n👤 Cliente: ${p.perfis?.nome}\n📍 Endereço: ${p.endereco_entrega}\n🗺️ GPS: ${mapa}\n💰 ${p.metodo_pagamento === 'entrega' ? `COBRAR: R$ ${Number(p.total_cliente).toFixed(2)}` : 'PAGO NO APP'}\n📡 Rastreio: ${rastreio}`;
+    const itens = (p.pedido_itens || []).map((i) => `• ${i.quantidade}x ${i.nome_produto}`).join('\n');
+    const pagamento = p.metodo_pagamento === 'entrega'
+      ? `💰 *COBRAR DO CLIENTE: R$ ${Number(p.total_cliente).toFixed(2)}* (Pix ou dinheiro na entrega)`
+      : '✅ *JÁ PAGO NO APP* — não cobrar nada';
+    const msg = [
+      `🛵 *ENTREGA — ${loja.nome}*`,
+      `🧾 Pedido *#${p.id.slice(0, 6).toUpperCase()}*`,
+      '',
+      `👤 Cliente: *${p.perfis?.nome || '—'}*`,
+      p.perfis?.telefone ? `📞 Telefone: ${p.perfis.telefone}` : null,
+      `📍 Endereço: ${p.endereco_entrega}`,
+      `🗺️ Rota no mapa: ${rota}`,
+      '',
+      '📦 *Itens (confira antes de sair):*',
+      itens || '—',
+      '',
+      pagamento,
+      '',
+      'Na entrega, confirme o nome do cliente e o número do pedido.',
+      `📡 Rastreio ao vivo (app SambaFood): ${rastreio}`,
+    ].filter((l) => l !== null).join('\n');
     Linking.openURL(`https://wa.me/?text=${encodeURIComponent(msg)}`);
   }
 
