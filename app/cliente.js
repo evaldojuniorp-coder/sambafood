@@ -10,6 +10,8 @@ import { avisar, confirmar } from '../lib/avisar';
 import ChatReclamacao from '../components/ChatReclamacao';
 import ChatPedido from '../components/ChatPedido';
 import { abrirWhatsApp, abrirEmailSuporte, EMAIL_SUPORTE } from '../lib/contato';
+import { COLUNAS_LOJA } from '../lib/lojas';
+import { registrarAvisosCliente, desligarAvisosCliente } from '../lib/notificacoes';
 import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido, comAbertaAgora } from '../lib/calculos';
 
 const STATUS_LABEL = {
@@ -96,6 +98,7 @@ export default function ClienteScreen() {
     await carregarPerfil(user.id);
     escutarMeusPedidos(user.id);
     setCarregando(false);
+    registrarAvisosCliente();
   }
 
   function escutarMeusPedidos(uid) {
@@ -156,7 +159,7 @@ export default function ClienteScreen() {
     if (t.length < 2) return setResultado(null);
     const termo = `%${t}%`;
     const [{ data: ls }, { data: ps }] = await Promise.all([
-      supabase.from('lojas').select('*').eq('ativa', true).or(`nome.ilike.${termo},categoria.ilike.${termo}`).limit(20),
+      supabase.from('lojas').select(COLUNAS_LOJA).eq('ativa', true).or(`nome.ilike.${termo},categoria.ilike.${termo}`).limit(20),
       supabase.from('produtos').select('*, lojas(id, nome, aberta, ativa, horario_auto, horario_abre, horario_fecha)').eq('disponivel', true)
         .or(`nome.ilike.${termo},descricao.ilike.${termo},categoria.ilike.${termo}`).limit(40),
     ]);
@@ -208,7 +211,7 @@ export default function ClienteScreen() {
   }
 
   async function carregarLojas() {
-    const { data } = await supabase.from('lojas').select('*').eq('ativa', true);
+    const { data } = await supabase.from('lojas').select(COLUNAS_LOJA).eq('ativa', true);
     if (data) setLojas(data.map(comAbertaAgora).sort((a, b) => Number(b.aberta) - Number(a.aberta)));
   }
 
@@ -535,7 +538,7 @@ export default function ClienteScreen() {
                 <Text style={s.txt}>{l.categoria} • {l.tipo_frete === 'fixo' ? `Entrega R$ ${Number(l.frete_fixo_valor).toFixed(2)}` : `Entrega a partir de R$ ${Number(l.frete_base_valor).toFixed(2)}`}{l.aceita_retirada ? ' • 🏃 Retirada' : ''}</Text>
               </TouchableOpacity>
             ))}
-            <TouchableOpacity style={s.btnSair} onPress={() => supabase.auth.signOut().then(() => router.replace('/'))}>
+            <TouchableOpacity style={s.btnSair} onPress={async () => { await desligarAvisosCliente(); await supabase.auth.signOut(); router.replace('/'); }}>
               <Text style={s.txtSair}>Sair da Conta</Text>
             </TouchableOpacity>
           </>
@@ -713,7 +716,7 @@ export default function ClienteScreen() {
                 <Text style={s.txtBranco}>✉️ Escrever para o SambaFood</Text>
               </TouchableOpacity>
             </View>
-            <TouchableOpacity style={s.btnSair} onPress={() => supabase.auth.signOut().then(() => router.replace('/'))}>
+            <TouchableOpacity style={s.btnSair} onPress={async () => { await desligarAvisosCliente(); await supabase.auth.signOut(); router.replace('/'); }}>
               <Text style={s.txtSair}>Sair da Conta</Text>
             </TouchableOpacity>
           </>

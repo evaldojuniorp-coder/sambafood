@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
+import { COLUNAS_LOJA } from '../lib/lojas';
 import { avisar, confirmar } from '../lib/avisar';
 import ChatReclamacao from '../components/ChatReclamacao';
 
@@ -26,8 +27,10 @@ export default function AdminScreen() {
 
   async function carregarDados() {
     setCarregando(true);
-    const { data: listaLojas } = await supabase.from('lojas').select('*').order('nome');
-    if (listaLojas) setLojas(listaLojas);
+    const { data: listaLojas } = await supabase.from('lojas').select(COLUNAS_LOJA).order('nome');
+    const { data: saldos } = await supabase.rpc('saldos_lojas');
+    const saldoPorLoja = Object.fromEntries((saldos || []).map((x) => [x.id, x.saldo_carteira]));
+    if (listaLojas) setLojas(listaLojas.map((l) => ({ ...l, saldo_carteira: saldoPorLoja[l.id] ?? 0 })));
 
     const { data: listaCupons } = await supabase.from('cupons').select('*, lojas(nome)').order('ativo', { ascending: false }).order('criado_em', { ascending: false });
     if (listaCupons) setCupons(listaCupons);
