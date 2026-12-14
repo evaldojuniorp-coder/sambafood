@@ -31,10 +31,19 @@ Deno.serve(async (req) => {
     if (!mp?.access_token) return json({ erro: 'Loja sem Mercado Pago conectado' }, 400);
 
     const total = Number(pedido.total_cliente);
-    // Sua parte: comissão + taxa de conveniência do cartão
-    // O cupom é bancado pelo app: sai da comissão, e o lojista recebe o valor cheio.
-    // Se o cupom for maior que a comissão, a taxa fica 0 (o MP não deixa taxa negativa).
-    const taxaApp = Math.max(0, Number((Number(pedido.comissao_app) + Number(pedido.taxa_conveniencia || 0) - Number(pedido.desconto_cupom || 0)).toFixed(2)));
+    // Regra do SambaFood:
+    // - Comissão de 5% só sobre os produtos (a entrega vai inteira pro lojista).
+    // - No cartão o cliente paga R$ 1 de conveniência, que é do app.
+    // - O cupom é bancado pelo app (sai da parte do app).
+    // - A taxa do Mercado Pago também sai da parte do app: o MP cobra do lojista,
+    //   então descontamos uma estimativa dela da nossa taxa pro lojista receber cheio.
+    const { data: cfg } = await admin.from('config_app').select('taxa_mp_pix_percent, taxa_mp_cartao_percent').eq('id', 1).single();
+    const percMP = pedido.metodo_pagamento === 'pix_online'
+      ? Number(cfg?.taxa_mp_pix_percent ?? 0.99)
+      : Number(cfg?.taxa_mp_cartao_percent ?? 4.98);
+    const taxaMP = Number(((total * percMP) / 100).toFixed(2));
+    // Se o resultado for negativo, fica 0 (o MP não aceita taxa negativa).
+    const taxaApp = Math.max(0, Number((Number(pedido.comissao_app) + Number(pedido.taxa_conveniencia || 0) - Number(pedido.desconto_cupom || 0) - taxaMP).toFixed(2)));
     const notificacao = `${URL_SB}/functions/v1/mp-webhook?pedido=${pedido.id}`;
     const nomeLoja = (pedido as any).lojas?.nome || 'SambaFood';
     const headers = {
