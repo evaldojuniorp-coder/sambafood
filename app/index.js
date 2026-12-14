@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
+import { avisar } from '../lib/avisar';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -57,10 +58,9 @@ export default function LoginScreen() {
   }
 
   async function handleEntrar() {
-    if (!email || !senha) {
-      Alert.alert('Atenção', 'Preencha e-mail e senha.');
-      return;
-    }
+    if (!email.trim()) return avisar('Falta o e-mail', 'Digite o e-mail da sua conta.');
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return avisar('E-mail inválido', 'Confira se o e-mail está escrito certo (ex.: nome@gmail.com).');
+    if (!senha) return avisar('Falta a senha', 'Digite sua senha.');
     setCarregando(true);
     const { data, error } = await supabase.auth.signInWithPassword({
       email: email.trim(),
@@ -69,7 +69,16 @@ export default function LoginScreen() {
     setCarregando(false);
 
     if (error) {
-      Alert.alert('Erro ao entrar', 'E-mail ou senha incorretos.');
+      const msg = (error.message || '').toLowerCase();
+      if (msg.includes('email not confirmed')) {
+        avisar('Confirme seu e-mail', 'Abra o e-mail que enviamos e toque no link de confirmação antes de entrar.');
+      } else if (msg.includes('invalid login credentials')) {
+        avisar('E-mail ou senha errados', 'Confira o e-mail e a senha. Se esqueceu a senha, toque em "Esqueci minha senha".');
+      } else if (msg.includes('fetch') || msg.includes('network')) {
+        avisar('Sem conexão', 'Verifique sua internet e tente de novo.');
+      } else {
+        avisar('Não foi possível entrar', 'Tente de novo em alguns instantes.');
+      }
     } else if (data.user) {
       redirecionarPorPerfil(data.user.id);
     }
@@ -77,7 +86,7 @@ export default function LoginScreen() {
 
   async function handleCadastrar() {
     if (!nome || !telefone || !email || !senha) {
-      Alert.alert('Atenção', 'Preencha todos os campos para continuar.');
+      avisar('Atenção', 'Preencha todos os campos para continuar.');
       return;
     }
     setCarregando(true);
@@ -90,7 +99,7 @@ export default function LoginScreen() {
 
     if (error) {
       setCarregando(false);
-      Alert.alert('Erro no cadastro', error.message);
+      avisar('Erro no cadastro', error.message);
       return;
     }
 
@@ -106,27 +115,27 @@ export default function LoginScreen() {
       setCarregando(false);
 
       if (perfilError) {
-        Alert.alert('Erro ao salvar perfil', perfilError.message);
+        avisar('Erro ao salvar perfil', perfilError.message);
       } else {
-        Alert.alert('Bem-vindo ao SambaFood!', 'Conta criada com sucesso.');
+        avisar('Bem-vindo ao SambaFood!', 'Conta criada com sucesso.');
         redirecionarPorPerfil(data.user.id);
       }
     }
   }
 
   async function enviarCodigo() {
-    if (!email) return Alert.alert('Atenção', 'Digite o e-mail da sua conta.');
+    if (!email) return avisar('Atenção', 'Digite o e-mail da sua conta.');
     setCarregando(true);
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
     setCarregando(false);
-    if (error) return Alert.alert('Erro', 'Não foi possível enviar o código. Tente de novo em alguns minutos.');
+    if (error) return avisar('Erro', 'Não foi possível enviar o código. Tente de novo em alguns minutos.');
     setRecuperar('codigo');
-    Alert.alert('Código enviado', 'Confira seu e-mail (e a caixa de spam) e digite o código aqui.');
+    avisar('Código enviado', 'Confira seu e-mail (e a caixa de spam) e digite o código aqui.');
   }
 
   async function trocarSenha() {
     if (!codigo || novaSenha.length < 6) {
-      return Alert.alert('Atenção', 'Digite o código e uma nova senha com pelo menos 6 caracteres.');
+      return avisar('Atenção', 'Digite o código e uma nova senha com pelo menos 6 caracteres.');
     }
     setCarregando(true);
     const { data, error } = await supabase.auth.verifyOtp({
@@ -136,15 +145,15 @@ export default function LoginScreen() {
     });
     if (error) {
       setCarregando(false);
-      return Alert.alert('Código inválido', 'Confira o código ou peça um novo.');
+      return avisar('Código inválido', 'Confira o código ou peça um novo.');
     }
     const { error: erroSenha } = await supabase.auth.updateUser({ password: novaSenha });
     setCarregando(false);
-    if (erroSenha) return Alert.alert('Erro', erroSenha.message);
+    if (erroSenha) return avisar('Erro', erroSenha.message);
     setRecuperar('');
     setCodigo('');
     setNovaSenha('');
-    Alert.alert('Senha alterada!', 'Você já está conectado com a nova senha.');
+    avisar('Senha alterada!', 'Você já está conectado com a nova senha.');
     redirecionarPorPerfil(data.user.id);
   }
 

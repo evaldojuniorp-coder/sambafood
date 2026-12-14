@@ -7,6 +7,7 @@ import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
+import { avisar } from '../lib/avisar';
 
 export default function LojistaScreen() {
   const router = useRouter();
@@ -93,15 +94,15 @@ export default function LojistaScreen() {
 
   async function capturarGpsLoja() {
     const { status } = await Location.requestForegroundPermissionsAsync();
-    if (status !== 'granted') return Alert.alert('Permissão negada', 'Ative o GPS.');
+    if (status !== 'granted') return avisar('Permissão negada', 'Ative o GPS.');
     const loc = await Location.getCurrentPositionAsync({});
     setLatLoja(loc.coords.latitude);
     setLngLoja(loc.coords.longitude);
-    Alert.alert('Sucesso', 'Localização GPS da loja capturada!');
+    avisar('Sucesso', 'Localização GPS da loja capturada!');
   }
 
   async function salvarLoja() {
-    if (!nomeLoja || !latLoja) return Alert.alert('Atenção', 'Preencha o nome e capture o GPS da loja.');
+    if (!nomeLoja || !latLoja) return avisar('Atenção', 'Preencha o nome e capture o GPS da loja.');
     const dados = {
       dono_id: userId, nome: nomeLoja.trim(), categoria: categoriaLoja.trim(),
       latitude: latLoja, longitude: lngLoja, aberta,
@@ -117,9 +118,9 @@ export default function LojistaScreen() {
       ? await supabase.from('lojas').update(dados).eq('id', loja.id)
       : await supabase.from('lojas').insert(dados);
 
-    if (res.error) Alert.alert('Erro', res.error.message);
+    if (res.error) avisar('Erro', res.error.message);
     else {
-      Alert.alert('Salvo!', 'Dados da loja atualizados.');
+      avisar('Salvo!', 'Dados da loja atualizados.');
       carregarLoja(userId);
       if (!loja) setAba('cardapio');
     }
@@ -127,7 +128,7 @@ export default function LojistaScreen() {
 
   async function escolherImagem() {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') return Alert.alert('Permissão negada', 'Libere o acesso às fotos para adicionar a imagem do produto.');
+    if (status !== 'granted') return avisar('Permissão negada', 'Libere o acesso às fotos para adicionar a imagem do produto.');
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsEditing: true,
@@ -155,7 +156,7 @@ export default function LojistaScreen() {
   }
 
   async function salvarProduto() {
-    if (!prodNome || !prodPreco) return Alert.alert('Atenção', 'Informe nome e preço.');
+    if (!prodNome || !prodPreco) return avisar('Atenção', 'Informe nome e preço.');
     setSalvandoProduto(true);
     try {
       const imagemUrl = await enviarImagem(prodImagem);
@@ -171,7 +172,7 @@ export default function LojistaScreen() {
       limparFormProduto();
       carregarProdutos(loja.id);
     } catch (e) {
-      Alert.alert('Erro ao salvar produto', e.message || String(e));
+      avisar('Erro ao salvar produto', e.message || String(e));
     } finally {
       setSalvandoProduto(false);
     }
@@ -186,7 +187,7 @@ export default function LojistaScreen() {
 
   async function conectarMercadoPago() {
     const { data: estado, error } = await supabase.rpc('gerar_estado_mp');
-    if (error || !estado) return Alert.alert('Erro', 'Não foi possível iniciar a conexão com o Mercado Pago.');
+    if (error || !estado) return avisar('Erro', 'Não foi possível iniciar a conexão com o Mercado Pago.');
     const clientId = '7641405556616639';
     const redirectUri = encodeURIComponent('https://jpitwlosmrvkgdlveawt.supabase.co/functions/v1/mp-oauth');
     const baseAuth = 'https://auth.mercadopago.com.br/authorization';

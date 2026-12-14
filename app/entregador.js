@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet, Alert } from 'react-native';
 import * as Location from 'expo-location';
 import { useLocalSearchParams } from 'expo-router';
 import { supabase } from '../lib/supabase';
+import { avisar } from '../lib/avisar';
 
 export default function EntregadorScreen() {
   const { token } = useLocalSearchParams();
@@ -13,7 +14,7 @@ export default function EntregadorScreen() {
     async function iniciarGps() {
       if (!ativo || !token) return;
       const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') return Alert.alert('Erro', 'Permita o acesso ao GPS.');
+      if (status !== 'granted') return avisar('Erro', 'Permita o acesso ao GPS.');
 
       sub = await Location.watchPositionAsync(
         { accuracy: Location.Accuracy.High, timeInterval: 5000, distanceInterval: 10 },

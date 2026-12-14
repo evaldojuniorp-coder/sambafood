@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
+import { avisar } from '../lib/avisar';
 
 export default function AdminScreen() {
   const router = useRouter();
@@ -42,7 +43,7 @@ export default function AdminScreen() {
 
   async function criarCupom() {
     if (!codigo || !desconto || !verba) {
-      return Alert.alert('Atenção', 'Preencha código, valor do desconto e sua verba máxima.');
+      return avisar('Atenção', 'Preencha código, valor do desconto e sua verba máxima.');
     }
     const { error } = await supabase.from('cupons').insert({
       codigo: codigo.trim().toUpperCase(),
@@ -50,16 +51,16 @@ export default function AdminScreen() {
       pedido_minimo: parseFloat(minimo.replace(',', '.')) || 0,
       limite_verba: parseFloat(verba.replace(',', '.')),
     });
-    if (error) Alert.alert('Erro', error.message);
+    if (error) avisar('Erro', error.message);
     else {
-      Alert.alert('Cupom criado!', 'Já está disponível para os clientes.');
+      avisar('Cupom criado!', 'Já está disponível para os clientes.');
       setCodigo(''); setDesconto(''); setMinimo(''); setVerba('');
       carregarDados();
     }
   }
 
   async function zerarCarteiraLoja(loja) {
-    Alert.alert(
+    avisar(
       'Confirmar Acerto',
       `Deseja zerar o saldo de R$ ${Number(loja.saldo_carteira).toFixed(2)} da loja ${loja.nome}?`,
       [

@@ -6,6 +6,7 @@ import {
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
+import { avisar } from '../lib/avisar';
 import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido } from '../lib/calculos';
 
 const STATUS_LABEL = {
@@ -41,6 +42,7 @@ export default function ClienteScreen() {
   // Pedidos do Cliente
   const [meusPedidos, setMeusPedidos] = useState([]);
   const [pixCopiaCola, setPixCopiaCola] = useState('');
+  const [cuponsAtivos, setCuponsAtivos] = useState([]);
 
   useEffect(() => { iniciar(); }, []);
 
@@ -53,6 +55,8 @@ export default function ClienteScreen() {
     if (cfg) setConfigApp(cfg);
 
     await carregarLojas();
+    await carregarCupons();
+    escutarCupons();
     await carregarMeusPedidos(user.id);
     escutarMeusPedidos(user.id);
     setCarregando(false);
@@ -66,6 +70,25 @@ export default function ClienteScreen() {
     ).subscribe();
   }
 
+
+  async function carregarCupons() {
+    const { data } = await supabase.from('cupons').select('*').eq('ativo', true);
+    if (data) setCuponsAtivos(data.filter((c) => Number(c.limite_verba) - Number(c.verba_utilizada) >= Number(c.valor_desconto)));
+  }
+
+  // Aviso na hora quando o admin cria um cupom novo (com o app aberto)
+  function escutarCupons() {
+    supabase.channel(`cupons-${Date.now()}`).on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'cupons' },
+      (ev) => {
+        carregarCupons();
+        if (ev.eventType === 'INSERT' && ev.new?.ativo) {
+          avisar('🎉 Cupom novo!', `Use ${ev.new.codigo} e ganhe R$ ${Number(ev.new.valor_desconto).toFixed(2)} de desconto em pedidos a partir de R$ ${Number(ev.new.pedido_minimo).toFixed(2)}.`);
+        }
+      }
+    ).subscribe();
+  }
 
   async function carregarLojas() {
     const { data } = await supabase.from('lojas').select('*').eq('ativa', true).order('aberta', { ascending: false });
@@ -97,33 +120,35 @@ export default function ClienteScreen() {
 
   async function capturarGpsCliente() {
     const { status } = await Location.requestForegroundPermissionsAsync();
-    if (status !== 'granted') return Alert.alert('Permissão negada', 'Ative o GPS para entrega.');
+    if (status !== 'granted') return avisar('Permissão negada', 'Ative o GPS para entrega.');
     const loc = await Location.getCurrentPositionAsync({});
     setLatCliente(loc.coords.latitude);
     setLngCliente(loc.coords.longitude);
-    Alert.alert('Localização exata marcada!', 'O entregador verá este ponto no mapa.');
+    avisar('Localização exata marcada!', 'O entregador verá este ponto no mapa.');
   }
 
   async function aplicarCupom() {
-    if (!codigoCupom.trim()) return;
+    const codigo = codigoCupom.trim().toUpperCase();
+    if (!codigo) return avisar('Digite o cupom', 'Escreva o código do cupom antes de tocar em Aplicar.');
     const { data: cupom } = await supabase
       .from('cupons')
       .select('*')
-      .eq('codigo', codigoCupom.trim().toUpperCase())
-      .eq('ativo', true)
-      .single();
+      .eq('codigo', codigo)
+      .maybeSingle();
 
-    if (!cupom) return Alert.alert('Cupom inválido', 'Verifique o código digitado.');
+    if (!cupom) return avisar('Cupom não existe', `Não encontramos o cupom "${codigo}". Confira se digitou certo.`);
+    if (!cupom.ativo) return avisar('Cupom encerrado', 'Esta promoção já terminou.');
     const verbaRestante = Number(cupom.limite_verba) - Number(cupom.verba_utilizada);
     if (verbaRestante < Number(cupom.valor_desconto)) {
-      return Alert.alert('Cupom esgotado', 'O limite desta promoção já atingiu o máximo.');
+      return avisar('Cupom esgotado', 'Esta promoção já atingiu o limite de usos.');
     }
     const subtotal = carrinho.reduce((acc, i) => acc + Number(i.preco) * i.qtd, 0);
     if (subtotal < Number(cupom.pedido_minimo)) {
-      return Alert.alert('Valor mínimo', `Este cupom exige pedido mínimo de R$ ${Number(cupom.pedido_minimo).toFixed(2)}.`);
+      const falta = Number(cupom.pedido_minimo) - subtotal;
+      return avisar('Cupom não vale para esta compra', `Este cupom é para pedidos a partir de R$ ${Number(cupom.pedido_minimo).toFixed(2)}. Faltam R$ ${falta.toFixed(2)} em produtos.`);
     }
     setCupomAplicado(cupom);
-    Alert.alert('Cupom aplicado!', `Desconto de R$ ${Number(cupom.valor_desconto).toFixed(2)} garantido.`);
+    avisar('Cupom aplicado!', `Desconto de R$ ${Number(cupom.valor_desconto).toFixed(2)} garantido.`);
   }
 
   async function carregarMeusPedidos(uid) {
@@ -137,12 +162,22 @@ export default function ClienteScreen() {
 
 
     async function finalizarPedido() {
-    if (carrinho.length === 0) return Alert.alert('Carrinho vazio', 'Adicione itens antes de pedir.');
+    if (carrinho.length === 0) return avisar('Carrinho vazio', 'Adicione itens antes de pedir.');
     if (metodoPagamento !== 'entrega' && !lojaSelecionada.mp_conectado) {
-      return Alert.alert('Pagamento online indisponível', 'Esta loja ainda só aceita pagamento na entrega.');
+      return avisar('Pagamento online indisponível', 'Esta loja ainda só aceita pagamento na entrega.');
     }
-    if (!endereco.trim() || !latCliente) {
-      return Alert.alert('Endereço obrigatório', 'Digite seu endereço e toque em "Marcar Minha Localização GPS".');
+    if (!endereco.trim()) {
+      return avisar('Falta o endereço', 'Digite o endereço de entrega (rua, número e bairro).');
+    }
+    if (!latCliente) {
+      return avisar('Falta marcar a localização', 'Toque em "Marcar Minha Localização GPS" para o entregador achar você.');
+    }
+    if (cupomAplicado) {
+      const subAtual = carrinho.reduce((acc, i) => acc + Number(i.preco) * i.qtd, 0);
+      if (subAtual < Number(cupomAplicado.pedido_minimo)) {
+        setCupomAplicado(null);
+        return avisar('Cupom removido', `Você tirou itens e o pedido ficou abaixo de R$ ${Number(cupomAplicado.pedido_minimo).toFixed(2)}, mínimo do cupom. Adicione mais itens ou finalize sem cupom.`);
+      }
     }
 
     const subtotal = carrinho.reduce((acc, i) => acc + Number(i.preco) * i.qtd, 0);
@@ -150,7 +185,7 @@ export default function ClienteScreen() {
     const freteInfo = calcularFreteLoja(lojaSelecionada, subtotal, distKm);
 
     if (!freteInfo.dentroDoRaio) {
-      return Alert.alert('Fora da área', `Você está a ${distKm} km e esta loja entrega até ${lojaSelecionada.raio_maximo_km} km.`);
+      return avisar('Fora da área', `Você está a ${distKm} km e esta loja entrega até ${lojaSelecionada.raio_maximo_km} km.`);
     }
 
     const taxaPercent = metodoPagamento === 'cartao_online' ? configApp.taxa_cartao_online : configApp.taxa_pix_entrega;
@@ -187,7 +222,7 @@ export default function ClienteScreen() {
       .select()
       .single();
 
-    if (error) return Alert.alert('Erro ao pedir', error.message);
+    if (error) return avisar('Erro ao pedir', error.message);
 
     const itensInsert = carrinho.map((i) => ({
       pedido_id: pedidoCriado.id,
@@ -207,15 +242,15 @@ export default function ClienteScreen() {
 
       if (erroPgto || (metodoPagamento === 'pix_online' && !codigoPix) || (metodoPagamento === 'cartao_online' && !linkCartao)) {
         await supabase.from('pedidos').update({ status: 'cancelado' }).eq('id', pedidoCriado.id);
-        return Alert.alert('Pagamento não iniciado', 'Não foi possível gerar o pagamento no Mercado Pago. Tente de novo ou escolha pagar na entrega.');
+        return avisar('Pagamento não iniciado', 'Não foi possível gerar o pagamento no Mercado Pago. Tente de novo ou escolha pagar na entrega.');
       }
 
       if (codigoPix) {
         setPixCopiaCola(codigoPix);
         Clipboard.setString(codigoPix);
-        Alert.alert('Pix gerado e copiado!', 'Cole no app do seu banco para pagar. A loja recebe o pedido assim que o pagamento for aprovado.');
+        avisar('Pix gerado e copiado!', 'Cole no app do seu banco para pagar. A loja recebe o pedido assim que o pagamento for aprovado.');
       } else {
-        Alert.alert('Pagamento com cartão', 'Você será levado ao Mercado Pago. A loja recebe o pedido assim que o pagamento for aprovado.');
+        avisar('Pagamento com cartão', 'Você será levado ao Mercado Pago. A loja recebe o pedido assim que o pagamento for aprovado.');
         Linking.openURL(linkCartao);
       }
     }
@@ -225,7 +260,7 @@ export default function ClienteScreen() {
     }
 
     if (metodoPagamento === 'entrega') {
-      Alert.alert('Pedido enviado!', 'Acompanhe o preparo e a entrega na aba "Meus Pedidos".');
+      avisar('Pedido enviado!', 'Acompanhe o preparo e a entrega na aba "Meus Pedidos".');
     }
     setCarrinho([]);
     setLojaSelecionada(null);
@@ -262,6 +297,12 @@ export default function ClienteScreen() {
       <ScrollView contentContainerStyle={s.scroll}>
         {aba === 'lojas' && !lojaSelecionada && (
           <>
+            {cuponsAtivos.map((c) => (
+              <View key={c.id} style={[s.card, { borderLeftWidth: 5, borderLeftColor: '#2E7D32' }]}>
+                <Text style={s.titulo}>🎉 Cupom {c.codigo}</Text>
+                <Text style={s.txt}>R$ {Number(c.valor_desconto).toFixed(2)} de desconto em pedidos a partir de R$ {Number(c.pedido_minimo).toFixed(2)}. Digite o código ao finalizar o pedido.</Text>
+              </View>
+            ))}
             {lojas.map((l) => (
               <TouchableOpacity key={l.id} style={s.card} onPress={() => abrirLoja(l)}>
                 <View style={s.rowBetween}>
@@ -395,7 +436,7 @@ export default function ClienteScreen() {
   {pixCopiaCola !== '' && p.status === 'aguardando_pagamento' && (
     <TouchableOpacity
       style={[s.btnGps, { backgroundColor: '#009EE3', marginTop: 8 }]}
-      onPress={() => { Clipboard.setString(pixCopiaCola); Alert.alert('Copiado!', 'Código Pix copiado.'); }}
+      onPress={() => { Clipboard.setString(pixCopiaCola); avisar('Copiado!', 'Código Pix copiado.'); }}
     >
       <Text style={s.txtBranco}>📋 Copiar Código Pix Copia e Cola</Text>
     </TouchableOpacity>
