@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "480950879557",
+    "project_id": "sambafood-707a0",
+    "storage_bucket": "sambafood-707a0.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:480950879557:android:8d7490b4fcff53a2d7ea2c",
+        "android_client_info": {
+          "package_name": "com.sambafood.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB4NnfrQzHZ84U4Ct8pMkPRiAFTiIUhuqI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

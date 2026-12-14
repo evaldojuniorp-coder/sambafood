@@ -15,8 +15,9 @@
     "android": {
       "package": "com.sambafood.app",
       "permissions": [
-        "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "web": {
@@ -36,6 +37,15 @@
           "photosPermission": "Permitir que o SambaFood acesse suas fotos para adicionar imagens dos produtos."
         }
       ]
-    ]
+    ],
+    "extra": {
+      "router": {
+        "origin": false
+      },
+      "eas": {
+        "projectId": "2d3944e1-22ed-4841-a6bd-832fde3d0685"
+      }
+    },
+    "owner": "junior31415"
   }
 }
