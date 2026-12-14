@@ -7,7 +7,6 @@ import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { COLUNAS_LOJA } from '../lib/lojas';
 import { avisar, confirmar } from '../lib/avisar';
-import ChatReclamacao from '../components/ChatReclamacao';
 
 export default function AdminScreen() {
   const router = useRouter();
@@ -15,8 +14,6 @@ export default function AdminScreen() {
   const [lojas, setLojas] = useState([]);
   const [cupons, setCupons] = useState([]);
   const [lucroTotal, setLucroTotal] = useState(0);
-  const [reclamacoes, setReclamacoes] = useState([]);
-  const [reclamacaoAberta, setReclamacaoAberta] = useState(null);
 
   const [codigo, setCodigo] = useState('');
   const [desconto, setDesconto] = useState('');
@@ -35,8 +32,6 @@ export default function AdminScreen() {
     const { data: listaCupons } = await supabase.from('cupons').select('*, lojas(nome)').order('ativo', { ascending: false }).order('criado_em', { ascending: false });
     if (listaCupons) setCupons(listaCupons);
 
-    const { data: listaRecl } = await supabase.from('reclamacoes').select('*, lojas(nome), perfis(nome, telefone)').eq('status', 'com_admin').order('atualizado_em', { ascending: false });
-    if (listaRecl) setReclamacoes(listaRecl);
 
     const { data: pedidosEntregues } = await supabase
       .from('pedidos')
@@ -89,14 +84,6 @@ export default function AdminScreen() {
 
   if (carregando) return <View style={s.centro}><ActivityIndicator size="large" color="#EA1D2C" /></View>;
 
-  if (reclamacaoAberta) {
-    return (
-      <ScrollView contentContainerStyle={s.scroll}>
-        <ChatReclamacao reclamacaoId={reclamacaoAberta} quem="admin" onVoltar={() => { setReclamacaoAberta(null); carregarDados(); }} />
-      </ScrollView>
-    );
-  }
-
   return (
     <ScrollView contentContainerStyle={s.scroll}>
       <View style={[s.card, { backgroundColor: '#1B5E20' }]}>
@@ -118,16 +105,6 @@ export default function AdminScreen() {
           <Text style={s.txtBranco}>Ativar Cupom</Text>
         </TouchableOpacity>
       </View>
-
-      <Text style={s.secao}>⚠️ Reclamações para você resolver</Text>
-      {reclamacoes.length === 0 && <Text style={[s.txt, { marginBottom: 12 }]}>Nenhuma no momento.</Text>}
-      {reclamacoes.map((r) => (
-        <TouchableOpacity key={r.id} style={[s.card, { borderLeftWidth: 5, borderLeftColor: '#E65100' }]} onPress={() => setReclamacaoAberta(r.id)}>
-          <Text style={s.titulo}>{r.lojas?.nome} • Pedido #{r.pedido_id.slice(0, 6).toUpperCase()}</Text>
-          <Text style={s.txt}>Cliente: {r.perfis?.nome || '—'} {r.perfis?.telefone ? `(${r.perfis.telefone})` : ''}</Text>
-          <Text style={s.txt}>O cliente disse que não foi resolvido. Toque para ver a conversa e responder.</Text>
-        </TouchableOpacity>
-      ))}
 
       <Text style={s.secao}>Cupons</Text>
       {cupons.map((c) => (

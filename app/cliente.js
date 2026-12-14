@@ -7,9 +7,8 @@ import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { avisar, confirmar } from '../lib/avisar';
-import ChatReclamacao from '../components/ChatReclamacao';
 import ChatPedido from '../components/ChatPedido';
-import { abrirWhatsApp, abrirEmailSuporte, EMAIL_SUPORTE } from '../lib/contato';
+import { abrirWhatsApp, EMAIL_SUPORTE } from '../lib/contato';
 import { COLUNAS_LOJA } from '../lib/lojas';
 import { registrarAvisosCliente, desligarAvisosCliente } from '../lib/notificacoes';
 import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido, comAbertaAgora } from '../lib/calculos';
@@ -68,9 +67,6 @@ export default function ClienteScreen() {
   const [resultado, setResultado] = useState(null); // { lojas: [], produtos: [] }
   const ultimaBusca = useRef('');
 
-  // Reclamações
-  const [minhasReclamacoes, setMinhasReclamacoes] = useState({}); // pedido_id -> reclamação
-  const [reclamacaoAberta, setReclamacaoAberta] = useState(null);
   const [pedidoExpandido, setPedidoExpandido] = useState(null);
   const [notas, setNotas] = useState({}); // pedido_id -> { nota, comentario }
 
@@ -94,7 +90,6 @@ export default function ClienteScreen() {
     await carregarCupons();
     escutarCupons();
     await carregarMeusPedidos(user.id);
-    await carregarReclamacoes(user.id);
     await carregarPerfil(user.id);
     escutarMeusPedidos(user.id);
     setCarregando(false);
@@ -111,7 +106,7 @@ export default function ClienteScreen() {
       { event: 'INSERT', schema: 'public', table: 'mensagens_pedido' },
       (ev) => {
         const quem = ev.new?.autor_tipo;
-        if (quem && quem !== 'cliente') avisar(quem === 'entregador' ? '💬 Mensagem do motoboy' : '💬 Mensagem da loja', `${ev.new.texto || ''}\n\nVeja em "Meus Pedidos" > Falar com a loja.`);
+        if (quem && quem !== 'cliente') avisar(quem === 'entregador' ? '💬 Mensagem do motoboy' : '💬 Mensagem da loja', `${ev.new.texto || ''}\n\nVeja em "Meus Pedidos" > Entrar em contato com a loja.`);
       }
     ).subscribe();
   }
@@ -194,21 +189,6 @@ export default function ClienteScreen() {
     carregarMeusPedidos(userId);
   }
 
-  async function carregarReclamacoes(uid) {
-    const { data } = await supabase.from('reclamacoes').select('*').eq('cliente_id', uid);
-    if (data) setMinhasReclamacoes(Object.fromEntries(data.map((r) => [r.pedido_id, r])));
-  }
-
-  async function abrirReclamacao(pedido) {
-    const existente = minhasReclamacoes[pedido.id];
-    if (existente) return setReclamacaoAberta(existente.id);
-    const { data, error } = await supabase.from('reclamacoes')
-      .insert({ pedido_id: pedido.id, cliente_id: userId, loja_id: pedido.loja_id })
-      .select().single();
-    if (error) return avisar('Não foi possível abrir', 'Tente de novo em alguns instantes.');
-    await carregarReclamacoes(userId);
-    setReclamacaoAberta(data.id);
-  }
 
   async function carregarLojas() {
     const { data } = await supabase.from('lojas').select(COLUNAS_LOJA).eq('ativa', true);
@@ -684,11 +664,7 @@ export default function ClienteScreen() {
           </>
         )}
 
-        {aba === 'pedidos' && reclamacaoAberta && (
-          <ChatReclamacao reclamacaoId={reclamacaoAberta} quem="cliente" onVoltar={() => { setReclamacaoAberta(null); carregarReclamacoes(userId); }} />
-        )}
-
-        {aba === 'pedidos' && !reclamacaoAberta && chatPedido && (
+        {aba === 'pedidos' && chatPedido && (
           <ChatPedido
             pedidoId={chatPedido.id}
             quem="cliente"
@@ -710,11 +686,8 @@ export default function ClienteScreen() {
             </View>
             <View style={s.card}>
               <Text style={s.titulo}>🆘 Ajuda</Text>
-              <Text style={s.txt}>Problema com um pedido? Em "Meus Pedidos", toque em "Falar com a loja" ou no WhatsApp da loja.</Text>
-              <Text style={s.txt}>Se não conseguiu resolver com a loja, fale com o SambaFood: {EMAIL_SUPORTE}</Text>
-              <TouchableOpacity style={[s.btnPrincipal, { backgroundColor: '#333' }]} onPress={() => abrirEmailSuporte('Suporte SambaFood', `Meu nome: ${perfil?.nome || ''}\nO que aconteceu: `)}>
-                <Text style={s.txtBranco}>✉️ Escrever para o SambaFood</Text>
-              </TouchableOpacity>
+              <Text style={s.txt}>Precisa falar com a loja? Em "Meus Pedidos", toque em "Entrar em contato com a loja".</Text>
+              <Text style={s.txt}>Outro assunto? Fale com o administrador do app: {EMAIL_SUPORTE}</Text>
             </View>
             <TouchableOpacity style={s.btnSair} onPress={async () => { await desligarAvisosCliente(); await supabase.auth.signOut(); router.replace('/'); }}>
               <Text style={s.txtSair}>Sair da Conta</Text>
@@ -722,7 +695,7 @@ export default function ClienteScreen() {
           </>
         )}
 
-        {aba === 'pedidos' && !reclamacaoAberta && !chatPedido && (
+        {aba === 'pedidos' && !chatPedido && (
           meusPedidos.length === 0 ? <Text style={s.aviso}>Você ainda não fez nenhum pedido.</Text> :
           meusPedidos.map((p) => (
             <View key={p.id} style={s.card}>
@@ -806,7 +779,7 @@ export default function ClienteScreen() {
               {!['aguardando_pagamento', 'cancelado'].includes(p.status) && (
                 <View style={[s.rowGap, { marginTop: 8 }]}>
                   <TouchableOpacity style={[s.btnGps, { flex: 1, backgroundColor: '#F57C00' }]} onPress={() => setChatPedido(p)}>
-                    <Text style={s.txtBranco}>💬 Falar com a loja</Text>
+                    <Text style={s.txtBranco}>💬 Entrar em contato com a loja</Text>
                   </TouchableOpacity>
                   {p.lojas?.whatsapp ? (
                     <TouchableOpacity style={[s.btnGps, { flex: 1, backgroundColor: '#25D366' }]} onPress={() => abrirWhatsApp(p.lojas.whatsapp, `Olá! Sobre o meu pedido #${p.id.slice(0, 6).toUpperCase()} no SambaFood.`)}>
@@ -814,16 +787,6 @@ export default function ClienteScreen() {
                     </TouchableOpacity>
                   ) : null}
                 </View>
-              )}
-
-              {!['aguardando_pagamento', 'cancelado'].includes(p.status) && (
-                <TouchableOpacity style={[s.btnGps, { backgroundColor: minhasReclamacoes[p.id] ? '#555' : '#FFF', borderWidth: 1, borderColor: '#555', marginTop: 8 }]} onPress={() => abrirReclamacao(p)}>
-                  <Text style={{ fontWeight: 'bold', color: minhasReclamacoes[p.id] ? '#FFF' : '#555' }}>
-                    {minhasReclamacoes[p.id]
-                      ? `💬 Ver reclamação (${minhasReclamacoes[p.id].status === 'resolvida' ? 'resolvida' : minhasReclamacoes[p.id].status === 'com_admin' ? 'com o suporte' : 'em andamento'})`
-                      : '⚠️ Tive um problema com este pedido'}
-                  </Text>
-                </TouchableOpacity>
               )}
 
               {p.status === 'saiu_entrega' && p.entregador_lat && (
