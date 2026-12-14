@@ -91,36 +91,35 @@ export default function LoginScreen() {
     }
     setCarregando(true);
 
-    // 1. Cria o usuário no Auth do Supabase
+    // 1. Cria o usuário (o perfil é criado sozinho pelo banco com estes dados)
     const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
       password: senha,
+      options: { data: { nome: nome.trim(), telefone: telefone.trim(), tipo: tipoConta } },
     });
 
     if (error) {
       setCarregando(false);
-      avisar('Erro no cadastro', error.message);
+      const m = (error.message || '').toLowerCase();
+      if (m.includes('already registered') || m.includes('already been registered')) return avisar('E-mail já cadastrado', 'Já existe uma conta com este e-mail. Toque em Entrar ou em "Esqueci minha senha".');
+      if (m.includes('password')) return avisar('Senha fraca', 'Use uma senha com pelo menos 6 caracteres.');
+      if (m.includes('email')) return avisar('E-mail inválido', 'Confira se o e-mail está escrito certo.');
+      return avisar('Não foi possível criar a conta', 'Tente de novo em alguns instantes.');
+    }
+
+    // 2. Garante nome e telefone no perfil (se já houver sessão)
+    if (data.session && data.user) {
+      await supabase.from('perfis').upsert({ id: data.user.id, nome: nome.trim(), telefone: telefone.trim(), tipo: tipoConta }, { onConflict: 'id' });
+    }
+    setCarregando(false);
+
+    if (!data.session) {
+      avisar('Confirme seu e-mail', 'Enviamos um link para o seu e-mail. Confirme e depois entre com e-mail e senha.');
+      setModoCadastro(false);
       return;
     }
-
-    if (data.user) {
-      // 2. Salva os dados na tabela 'perfis'
-      const { error: perfilError } = await supabase.from('perfis').insert({
-        id: data.user.id,
-        nome: nome.trim(),
-        telefone: telefone.trim(),
-        tipo: tipoConta,
-      });
-
-      setCarregando(false);
-
-      if (perfilError) {
-        avisar('Erro ao salvar perfil', perfilError.message);
-      } else {
-        avisar('Bem-vindo ao SambaFood!', 'Conta criada com sucesso.');
-        redirecionarPorPerfil(data.user.id);
-      }
-    }
+    avisar('Bem-vindo ao SambaFood!', 'Conta criada com sucesso.');
+    redirecionarPorPerfil(data.user.id);
   }
 
   async function enviarCodigo() {

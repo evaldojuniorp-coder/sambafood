@@ -5,7 +5,8 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
-import { avisar } from '../lib/avisar';
+import { avisar, confirmar } from '../lib/avisar';
+import ChatReclamacao from '../components/ChatReclamacao';
 
 export default function AdminScreen() {
   const router = useRouter();
@@ -13,6 +14,8 @@ export default function AdminScreen() {
   const [lojas, setLojas] = useState([]);
   const [cupons, setCupons] = useState([]);
   const [lucroTotal, setLucroTotal] = useState(0);
+  const [reclamacoes, setReclamacoes] = useState([]);
+  const [reclamacaoAberta, setReclamacaoAberta] = useState(null);
 
   const [codigo, setCodigo] = useState('');
   const [desconto, setDesconto] = useState('');
@@ -26,8 +29,11 @@ export default function AdminScreen() {
     const { data: listaLojas } = await supabase.from('lojas').select('*').order('nome');
     if (listaLojas) setLojas(listaLojas);
 
-    const { data: listaCupons } = await supabase.from('cupons').select('*').order('codigo');
+    const { data: listaCupons } = await supabase.from('cupons').select('*, lojas(nome)').order('ativo', { ascending: false }).order('criado_em', { ascending: false });
     if (listaCupons) setCupons(listaCupons);
+
+    const { data: listaRecl } = await supabase.from('reclamacoes').select('*, lojas(nome), perfis(nome, telefone)').eq('status', 'com_admin').order('atualizado_em', { ascending: false });
+    if (listaRecl) setReclamacoes(listaRecl);
 
     const { data: pedidosEntregues } = await supabase
       .from('pedidos')
@@ -59,23 +65,34 @@ export default function AdminScreen() {
     }
   }
 
-  async function zerarCarteiraLoja(loja) {
-    avisar(
-      'Confirmar Acerto',
-      `Deseja zerar o saldo de R$ ${Number(loja.saldo_carteira).toFixed(2)} da loja ${loja.nome}?`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Confirmar',
-          onPress: async () => {
-            await supabase.from('lojas').update({ saldo_carteira: 0 }).eq('id', loja.id);
-            carregarDados();
-          },
-        },
-      ]
+  async function cancelarCupom(c) {
+    if (!(await confirmar(`Cancelar o cupom ${c.codigo}?`, 'Os clientes não vão mais conseguir usar. Pedidos já feitos não mudam.', 'Cancelar cupom'))) return;
+    const { error } = await supabase.from('cupons').update({ ativo: false }).eq('id', c.id);
+    if (error) return avisar('Erro', 'Não foi possível cancelar o cupom. Tente de novo.');
+    avisar('Cupom cancelado', `${c.codigo} não aparece mais para os clientes.`);
+    carregarDados();
+  }
+
+  async function registrarAcerto(loja) {
+    const saldo = Number(loja.saldo_carteira);
+    const texto = saldo > 0
+      ? `Confirme que você JÁ FEZ o Pix de R$ ${saldo.toFixed(2)} para ${loja.nome}.`
+      : `Confirme que ${loja.nome} JÁ TE PAGOU R$ ${Math.abs(saldo).toFixed(2)} por Pix.`;
+    if (!(await confirmar('Marcar acerto como pago?', texto + ' O saldo volta a zero.', 'Marcar como pago'))) return;
+    const { error } = await supabase.from('lojas').update({ saldo_carteira: 0 }).eq('id', loja.id);
+    if (error) return avisar('Erro', 'Não foi possível registrar o acerto.');
+    carregarDados();
+  }
+
+  if (carregando) return <View style={s.centro}><ActivityIndicator size="large" color="#EA1D2C" /></View>;
+
+  if (reclamacaoAberta) {
+    return (
+      <ScrollView contentContainerStyle={s.scroll}>
+        <ChatReclamacao reclamacaoId={reclamacaoAberta} quem="admin" onVoltar={() => { setReclamacaoAberta(null); carregarDados(); }} />
+      </ScrollView>
     );
   }
-  if (carregando) return <View style={s.centro}><ActivityIndicator size="large" color="#EA1D2C" /></View>;
 
   return (
     <ScrollView contentContainerStyle={s.scroll}>
@@ -87,7 +104,7 @@ export default function AdminScreen() {
       </View>
 
       <View style={s.card}>
-        <Text style={s.titulo}>🎟️ Criar Cupom Pago por Você</Text>
+        <Text style={s.titulo}>🎟️ Criar Cupom do SambaFood (você paga)</Text>
         <TextInput style={s.input} placeholder="Código (ex: SAMBA10)" autoCapitalize="characters" value={codigo} onChangeText={setCodigo} />
         <View style={s.rowGap}>
           <TextInput style={[s.input, { flex: 1 }]} placeholder="Desconto (R$)" keyboardType="decimal-pad" value={desconto} onChangeText={setDesconto} />
@@ -99,27 +116,49 @@ export default function AdminScreen() {
         </TouchableOpacity>
       </View>
 
-      <Text style={s.secao}>Cupons Ativos</Text>
+      <Text style={s.secao}>⚠️ Reclamações para você resolver</Text>
+      {reclamacoes.length === 0 && <Text style={[s.txt, { marginBottom: 12 }]}>Nenhuma no momento.</Text>}
+      {reclamacoes.map((r) => (
+        <TouchableOpacity key={r.id} style={[s.card, { borderLeftWidth: 5, borderLeftColor: '#E65100' }]} onPress={() => setReclamacaoAberta(r.id)}>
+          <Text style={s.titulo}>{r.lojas?.nome} • Pedido #{r.pedido_id.slice(0, 6).toUpperCase()}</Text>
+          <Text style={s.txt}>Cliente: {r.perfis?.nome || '—'} {r.perfis?.telefone ? `(${r.perfis.telefone})` : ''}</Text>
+          <Text style={s.txt}>O cliente disse que não foi resolvido. Toque para ver a conversa e responder.</Text>
+        </TouchableOpacity>
+      ))}
+
+      <Text style={s.secao}>Cupons</Text>
       {cupons.map((c) => (
-        <View key={c.id} style={s.card}>
-          <Text style={s.titulo}>{c.codigo} — Desconto R$ {Number(c.valor_desconto).toFixed(2)}</Text>
-          <Text style={s.txt}>Verba usada: R$ {Number(c.verba_utilizada).toFixed(2)} / R$ {Number(c.limite_verba).toFixed(2)}</Text>
+        <View key={c.id} style={[s.card, !c.ativo && { opacity: 0.55 }]}>
+          <Text style={s.titulo}>{c.codigo} — Desconto R$ {Number(c.valor_desconto).toFixed(2)} {c.ativo ? '' : '(cancelado)'}</Text>
+          <Text style={s.txt}>{c.loja_id ? `Cupom da loja ${c.lojas?.nome || ''} (a loja paga)` : 'Cupom do SambaFood (você paga)'}</Text>
+          <Text style={s.txt}>Pedido mínimo R$ {Number(c.pedido_minimo).toFixed(2)} • Usado R$ {Number(c.verba_utilizada).toFixed(2)} / R$ {Number(c.limite_verba).toFixed(2)}</Text>
+          {c.ativo && (
+            <TouchableOpacity style={[s.btnZerar, { backgroundColor: '#C62828', marginTop: 8 }]} onPress={() => cancelarCupom(c)}>
+              <Text style={s.txtBranco}>Cancelar cupom</Text>
+            </TouchableOpacity>
+          )}
         </View>
       ))}
 
-      <Text style={s.secao}>Comissões a Receber (Vendas na Entrega)</Text>
-      {lojas.map((l) => (
-        <View key={l.id} style={s.card}>
-          <Text style={s.titulo}>{l.nome}</Text>
-          <Text style={s.txt}>Mercado Pago: {l.mp_conectado ? 'Conectado' : 'Não conectado'}</Text>
-          <Text style={{ fontSize: 18, fontWeight: 'bold', color: Number(l.saldo_carteira) >= 0 ? '#2E7D32' : '#C62828', marginVertical: 6 }}>
-            Saldo: R$ {Number(l.saldo_carteira).toFixed(2)}
-          </Text>
-          <TouchableOpacity style={s.btnZerar} onPress={() => zerarCarteiraLoja(l)}>
-            <Text style={s.txtBranco}>Zerar Saldo da Loja</Text>
-          </TouchableOpacity>
-        </View>
-      ))}
+      <Text style={s.secao}>Acerto do fim do dia (Pix)</Text>
+      {lojas.map((l) => {
+        const saldo = Number(l.saldo_carteira) || 0;
+        return (
+          <View key={l.id} style={s.card}>
+            <Text style={s.titulo}>{l.nome}</Text>
+            <Text style={s.txt}>Mercado Pago: {l.mp_conectado ? 'Conectado' : 'Não conectado'}</Text>
+            <Text style={{ fontSize: 18, fontWeight: 'bold', color: saldo > 0 ? '#C62828' : saldo < 0 ? '#2E7D32' : '#555', marginVertical: 6 }}>
+              {saldo > 0 ? `Você paga R$ ${saldo.toFixed(2)} à loja` : saldo < 0 ? `A loja te paga R$ ${Math.abs(saldo).toFixed(2)}` : 'Tudo acertado'}
+            </Text>
+            <Text style={s.txt}>{saldo > 0 ? 'Cupons do SambaFood usados nos pedidos dela.' : saldo < 0 ? 'Comissão de 5% dos pedidos pagos na entrega.' : ''}</Text>
+            {saldo !== 0 && (
+              <TouchableOpacity style={s.btnZerar} onPress={() => registrarAcerto(l)}>
+                <Text style={s.txtBranco}>Pix feito — marcar como pago</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        );
+      })}
 
       <TouchableOpacity style={s.btnSair} onPress={() => supabase.auth.signOut().then(() => router.replace('/'))}>
         <Text style={{ color: '#C62828', fontWeight: 'bold' }}>Sair do Painel Admin</Text>

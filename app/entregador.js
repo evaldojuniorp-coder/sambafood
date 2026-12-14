@@ -8,6 +8,19 @@ import { avisar } from '../lib/avisar';
 export default function EntregadorScreen() {
   const { token } = useLocalSearchParams();
   const [ativo, setAtivo] = useState(false);
+  const [entregue, setEntregue] = useState(false);
+
+  async function confirmarEntrega() {
+    const ok = typeof window !== 'undefined' && window.confirm
+      ? window.confirm('Confirmar que entregou o pedido ao cliente?')
+      : true;
+    if (!ok) return;
+    const { data, error } = await supabase.rpc('entregador_confirmar_entrega', { p_token: String(token) });
+    if (error || !data) return avisar('Ops', 'Não foi possível confirmar. O pedido pode já estar finalizado.');
+    setAtivo(false);
+    setEntregue(true);
+    avisar('Pronto!', 'Entrega confirmada. Obrigado!');
+  }
 
   useEffect(() => {
     let sub;
@@ -43,6 +56,13 @@ export default function EntregadorScreen() {
       >
         <Text style={s.btnTxt}>{ativo ? 'Encerrar Transmissão' : 'Iniciar Entrega ao Vivo'}</Text>
       </TouchableOpacity>
+      {entregue ? (
+        <Text style={[s.txt, { marginTop: 24, color: '#2E7D32', fontWeight: 'bold' }]}>✅ Pedido entregue</Text>
+      ) : (
+        <TouchableOpacity style={[s.btn, { backgroundColor: '#1E88E5', marginTop: 16 }]} onPress={confirmarEntrega}>
+          <Text style={s.btnTxt}>✅ Entreguei o pedido</Text>
+        </TouchableOpacity>
+      )}
     </View>
   );
 }

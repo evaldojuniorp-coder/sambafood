@@ -5,9 +5,15 @@ import {
 } from 'react-native';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
-import { avisar } from '../lib/avisar';
+import { avisar, confirmar } from '../lib/avisar';
+import ChatReclamacao from '../components/ChatReclamacao';
+import { registrarAvisosLoja } from '../lib/notificacoes';
+
+const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const HORARIOS_PADRAO = Object.fromEntries(DIAS.map((_, i) => [String(i), { abre: '18:00', fecha: '23:00', fechado: false }]));
 
 export default function LojistaScreen() {
   const router = useRouter();
@@ -21,6 +27,9 @@ export default function LojistaScreen() {
   const [latLoja, setLatLoja] = useState(null);
   const [lngLoja, setLngLoja] = useState(null);
   const [aberta, setAberta] = useState(true);
+  const [horarioAuto, setHorarioAuto] = useState(false);
+  const [aceitaRetirada, setAceitaRetirada] = useState(false);
+  const [horarios, setHorarios] = useState(HORARIOS_PADRAO);
 
   const [tipoFrete, setTipoFrete] = useState('fixo');
   const [freteFixoValor, setFreteFixoValor] = useState('5.00');
@@ -38,7 +47,22 @@ export default function LojistaScreen() {
   const [prodCategoria, setProdCategoria] = useState('Lanches');
   const [prodImagem, setProdImagem] = useState(null); // URI local (nova foto) ou URL pública (já salva)
   const [salvandoProduto, setSalvandoProduto] = useState(false);
+  const [adicionais, setAdicionais] = useState({}); // produto_id -> [adicionais]
+  const [prodAdicionaisAberto, setProdAdicionaisAberto] = useState(null);
+  const [addNome, setAddNome] = useState('');
+  const [addPreco, setAddPreco] = useState('');
   const [pedidos, setPedidos] = useState([]);
+
+  // Cupons da loja
+  const [cupons, setCupons] = useState([]);
+  const [cupCodigo, setCupCodigo] = useState('');
+  const [cupDesconto, setCupDesconto] = useState('');
+  const [cupMinimo, setCupMinimo] = useState('');
+  const [cupVerba, setCupVerba] = useState('');
+
+  // Reclamações
+  const [reclamacoes, setReclamacoes] = useState([]);
+  const [reclamacaoAberta, setReclamacaoAberta] = useState(null);
 
   useEffect(() => { iniciar(); }, []);
 
@@ -59,6 +83,9 @@ export default function LojistaScreen() {
       setLatLoja(data.latitude);
       setLngLoja(data.longitude);
       setAberta(data.aberta);
+      setHorarioAuto(!!data.horario_auto);
+      setAceitaRetirada(!!data.aceita_retirada);
+      setHorarios(data.horarios || Object.fromEntries(DIAS.map((_, i) => [String(i), { abre: data.horario_abre || '18:00', fecha: data.horario_fecha || '23:00', fechado: false }])));
       setTipoFrete(data.tipo_frete || 'fixo');
       setFreteFixoValor(String(data.frete_fixo_valor ?? '5.00'));
       setFreteGratisAcima(data.frete_gratis_acima ? String(data.frete_gratis_acima) : '');
@@ -68,7 +95,10 @@ export default function LojistaScreen() {
       setRaioMaximoKm(String(data.raio_maximo_km ?? '10.0'));
       carregarProdutos(data.id);
       carregarPedidos(data.id);
+      carregarCupons(data.id);
+      carregarReclamacoes(data.id);
       escutarPedidos(data.id, uid);
+      registrarAvisosLoja();
     } else {
       setAba('config');
     }
@@ -79,12 +109,73 @@ export default function LojistaScreen() {
       'postgres_changes',
       { event: '*', schema: 'public', table: 'pedidos', filter: `loja_id=eq.${lojaId}` },
       () => { carregarPedidos(lojaId); carregarLoja(uid); }
+    ).on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'reclamacoes', filter: `loja_id=eq.${lojaId}` },
+      () => carregarReclamacoes(lojaId)
     ).subscribe();
+  }
+
+  async function carregarCupons(lojaId) {
+    const { data } = await supabase.from('cupons').select('*').eq('loja_id', lojaId).order('criado_em', { ascending: false });
+    if (data) setCupons(data);
+  }
+
+  async function criarCupom() {
+    const codigo = cupCodigo.trim().toUpperCase().replace(/\s+/g, '');
+    const desconto = parseFloat(cupDesconto.replace(',', '.'));
+    const minimo = parseFloat(cupMinimo.replace(',', '.')) || 0;
+    const verba = parseFloat(cupVerba.replace(',', '.'));
+    if (!codigo) return avisar('Falta o código', 'Crie um código para o cupom (ex.: PIZZA5).');
+    if (!desconto || desconto <= 0) return avisar('Falta o desconto', 'Digite quantos reais de desconto o cupom dá.');
+    if (!verba || verba < desconto) return avisar('Falta o limite', 'Digite quanto, no total, você aceita gastar com este cupom (precisa ser maior que o desconto).');
+    if (minimo && minimo <= desconto) return avisar('Pedido mínimo baixo', 'O pedido mínimo precisa ser maior que o desconto.');
+    const { error } = await supabase.from('cupons').insert({
+      codigo, valor_desconto: desconto, pedido_minimo: minimo, limite_verba: verba, loja_id: loja.id,
+    });
+    if (error) {
+      if (error.code === '23505') return avisar('Código já existe', 'Já existe um cupom com esse código. Escolha outro.');
+      return avisar('Erro ao criar cupom', 'Tente de novo em alguns instantes.');
+    }
+    avisar('Cupom criado!', `Os clientes já veem o ${codigo} na sua loja e na tela inicial.`);
+    setCupCodigo(''); setCupDesconto(''); setCupMinimo(''); setCupVerba('');
+    carregarCupons(loja.id);
+  }
+
+  async function encerrarCupom(c) {
+    if (!(await confirmar(`Encerrar o cupom ${c.codigo}?`, 'Os clientes não vão mais conseguir usar.', 'Encerrar'))) return;
+    const { error } = await supabase.from('cupons').update({ ativo: false }).eq('id', c.id);
+    if (error) return avisar('Erro', 'Não foi possível encerrar. Tente de novo.');
+    carregarCupons(loja.id);
+  }
+
+  async function carregarReclamacoes(lojaId) {
+    const { data } = await supabase.from('reclamacoes').select('*, perfis(nome)').eq('loja_id', lojaId).order('atualizado_em', { ascending: false });
+    if (data) setReclamacoes(data);
   }
 
   async function carregarProdutos(lojaId) {
     const { data } = await supabase.from('produtos').select('*').eq('loja_id', lojaId).order('criado_em', { ascending: false });
     if (data) setProdutos(data);
+    const { data: adds } = await supabase.from('produto_adicionais').select('*').eq('loja_id', lojaId).order('criado_em');
+    const mapa = {};
+    (adds || []).forEach((a) => { (mapa[a.produto_id] = mapa[a.produto_id] || []).push(a); });
+    setAdicionais(mapa);
+  }
+
+  async function salvarAdicional(produtoId) {
+    const nome = addNome.trim();
+    const preco = parseFloat(addPreco.replace(',', '.'));
+    if (!nome || isNaN(preco) || preco < 0) return avisar('Falta informação', 'Digite o nome do adicional e o preço (ex.: 5,00).');
+    const { error } = await supabase.from('produto_adicionais').insert({ produto_id: produtoId, loja_id: loja.id, nome, preco });
+    if (error) return avisar('Erro', 'Não foi possível salvar o adicional.');
+    setAddNome(''); setAddPreco('');
+    carregarProdutos(loja.id);
+  }
+
+  async function excluirAdicional(id) {
+    await supabase.from('produto_adicionais').delete().eq('id', id);
+    carregarProdutos(loja.id);
   }
 
   async function carregarPedidos(lojaId) {
@@ -103,9 +194,15 @@ export default function LojistaScreen() {
 
   async function salvarLoja() {
     if (!nomeLoja || !latLoja) return avisar('Atenção', 'Preencha o nome e capture o GPS da loja.');
+    const hora = /^([01]?\d|2[0-3]):[0-5]\d$/;
+    const ruim = DIAS.find((_, i) => { const h = horarios[String(i)]; return !h.fechado && (!hora.test(h.abre.trim()) || !hora.test(h.fecha.trim())); });
+    if (horarioAuto && ruim) {
+      return avisar('Horário inválido', `Confira o horário de ${ruim}. Use o formato 18:00.`);
+    }
     const dados = {
       dono_id: userId, nome: nomeLoja.trim(), categoria: categoriaLoja.trim(),
       latitude: latLoja, longitude: lngLoja, aberta,
+      horario_auto: horarioAuto, horarios, aceita_retirada: aceitaRetirada,
       tipo_frete: tipoFrete,
       frete_fixo_valor: parseFloat(freteFixoValor.replace(',', '.')) || 0,
       frete_gratis_acima: freteGratisAcima ? parseFloat(freteGratisAcima.replace(',', '.')) : null,
@@ -135,7 +232,18 @@ export default function LojistaScreen() {
       aspect: [1, 1],
       quality: 0.6,
     });
-    if (!res.canceled && res.assets?.length) setProdImagem(res.assets[0].uri);
+    if (res.canceled || !res.assets?.length) return;
+    const foto = res.assets[0];
+    try {
+      // Deixa a foto leve: no máximo 800 px de largura, JPEG 70% (~50 a 100 KB)
+      const acoes = (foto.width || 0) > 800 ? [{ resize: { width: 800 } }] : [];
+      const leve = await ImageManipulator.manipulateAsync(foto.uri, acoes, {
+        compress: 0.7, format: ImageManipulator.SaveFormat.JPEG,
+      });
+      setProdImagem(leve.uri);
+    } catch (e) {
+      setProdImagem(foto.uri);
+    }
   }
 
   async function enviarImagem(uri) {
@@ -179,9 +287,35 @@ export default function LojistaScreen() {
   }
 
   function enviarParaMotoboy(p) {
-    const mapa = `https://www.google.com/maps?q=${p.cliente_lat},${p.cliente_lng}`;
+    const destino = p.cliente_lat ? `${p.cliente_lat},${p.cliente_lng}` : encodeURIComponent(p.endereco_entrega || '');
+    const rota = `https://www.google.com/maps/dir/?api=1&destination=${destino}`;
     const rastreio = `sambafood://entregador?token=${p.token_entregador}`;
-    const msg = `🛵 *ENTREGA - ${loja.nome}*\n👤 Cliente: ${p.perfis?.nome}\n📍 Endereço: ${p.endereco_entrega}\n🗺️ GPS: ${mapa}\n💰 ${p.metodo_pagamento === 'entrega' ? `COBRAR: R$ ${Number(p.total_cliente).toFixed(2)}` : 'PAGO NO APP'}\n📡 Rastreio: ${rastreio}`;
+    const itens = (p.pedido_itens || []).map((i) => {
+      let l = `• ${i.quantidade}x ${i.nome_produto}`;
+      if ((i.adicionais || []).length) l += ` (+ ${i.adicionais.map((a) => a.nome).join(', ')})`;
+      if (i.observacao) l += ` — ${i.observacao}`;
+      return l;
+    }).join('\n');
+    const pagamento = p.metodo_pagamento === 'entrega'
+      ? `💰 *COBRAR DO CLIENTE: R$ ${Number(p.total_cliente).toFixed(2)}* (Pix ou dinheiro na entrega)`
+      : '✅ *JÁ PAGO NO APP* — não cobrar nada';
+    const msg = [
+      `🛵 *ENTREGA — ${loja.nome}*`,
+      `🧾 Pedido *#${p.id.slice(0, 6).toUpperCase()}*`,
+      '',
+      `👤 Cliente: *${p.perfis?.nome || '—'}*`,
+      p.perfis?.telefone ? `📞 Telefone: ${p.perfis.telefone}` : null,
+      `📍 Endereço: ${p.endereco_entrega}`,
+      `🗺️ Rota no mapa: ${rota}`,
+      '',
+      '📦 *Itens (confira antes de sair):*',
+      itens || '—',
+      '',
+      pagamento,
+      '',
+      'Na entrega, confirme o nome do cliente e o número do pedido.',
+      `📡 Rastreio ao vivo (app SambaFood): ${rastreio}`,
+    ].filter((l) => l !== null).join('\n');
     Linking.openURL(`https://wa.me/?text=${encodeURIComponent(msg)}`);
   }
 
@@ -201,10 +335,10 @@ export default function LojistaScreen() {
   return (
     <View style={s.container}>
       <View style={s.tabs}>
-        {['pedidos', 'cardapio', 'config'].map((t) => (
-          <TouchableOpacity key={t} style={[s.tab, aba === t && s.tabAtiva]} onPress={() => setAba(t)}>
+        {['pedidos', 'cardapio', 'cupons', 'reclamacoes', 'config'].map((t) => (
+          <TouchableOpacity key={t} style={[s.tab, aba === t && s.tabAtiva]} onPress={() => { setAba(t); setReclamacaoAberta(null); }}>
             <Text style={[s.tabTxt, aba === t && s.tabTxtAtiva]}>
-              {t === 'pedidos' ? 'Pedidos' : t === 'cardapio' ? 'Cardápio' : 'Loja & Frete'}
+              {{ pedidos: 'Pedidos', cardapio: 'Cardápio', cupons: 'Cupons', reclamacoes: `Reclamações${reclamacoes.filter((r) => r.status !== 'resolvida').length ? ` (${reclamacoes.filter((r) => r.status !== 'resolvida').length})` : ''}`, config: 'Loja' }[t]}
             </Text>
           </TouchableOpacity>
         ))}
@@ -221,12 +355,19 @@ export default function LojistaScreen() {
                 <Text style={s.badge}>{p.status.toUpperCase()}</Text>
               </View>
               <Text style={s.txt}>👤 {p.perfis?.nome} ({p.perfis?.telefone})</Text>
-              <Text style={s.txt}>📍 {p.endereco_entrega}</Text>
-              <Text style={s.txt}>💳 {p.metodo_pagamento === 'entrega' ? 'Na Entrega' : 'Pago Online'} | Total: R$ {Number(p.total_cliente).toFixed(2)}</Text>
+              {p.tipo_entrega === 'retirada'
+                ? <Text style={[s.txt, { fontWeight: 'bold', color: '#1E88E5' }]}>🏃 CLIENTE VEM BUSCAR NA LOJA</Text>
+                : <Text style={s.txt}>📍 {p.endereco_entrega}</Text>}
+              <Text style={s.txt}>💳 {p.metodo_pagamento === 'entrega' ? (p.tipo_entrega === 'retirada' ? 'Paga na Retirada' : 'Na Entrega') : 'Pago Online'} | Total: R$ {Number(p.total_cliente).toFixed(2)}</Text>
               <Text style={s.verde}>✅ Seu ganho líquido: R$ {Number(p.repasse_lojista).toFixed(2)}</Text>
+              {p.nota ? <Text style={s.txt}>Nota do cliente: {'⭐'.repeat(p.nota)}{p.comentario_nota ? ` — "${p.comentario_nota}"` : ''}</Text> : null}
               <View style={s.boxItens}>
                 {p.pedido_itens?.map((i) => (
-                  <Text key={i.id} style={s.txt}>{i.quantidade}x {i.nome_produto} (R$ {Number(i.preco_unitario).toFixed(2)})</Text>
+                  <View key={i.id}>
+                    <Text style={s.txt}>{i.quantidade}x {i.nome_produto} (R$ {Number(i.preco_unitario).toFixed(2)})</Text>
+                    {(i.adicionais || []).length > 0 && <Text style={[s.txt, { marginTop: 0 }]}>   + {i.adicionais.map((a) => a.nome).join(', ')}</Text>}
+                    {i.observacao ? <Text style={[s.txt, { marginTop: 0, fontWeight: 'bold', color: '#C62828' }]}>   📝 {i.observacao}</Text> : null}
+                  </View>
                 ))}
               </View>
               <View style={s.rowGap}>
@@ -237,14 +378,16 @@ export default function LojistaScreen() {
                 )}
                 {p.status === 'preparo' && (
                   <TouchableOpacity style={s.btnAcao} onPress={() => supabase.from('pedidos').update({ status: 'saiu_entrega' }).eq('id', p.id).then(() => carregarPedidos(loja.id))}>
-                    <Text style={s.txtBranco}>Saiu p/ Entrega</Text>
+                    <Text style={s.txtBranco}>{p.tipo_entrega === 'retirada' ? 'Pronto p/ Retirar' : 'Saiu p/ Entrega'}</Text>
                   </TouchableOpacity>
                 )}
                 {p.status === 'saiu_entrega' && (
                   <>
-                    <TouchableOpacity style={[s.btnAcao, { backgroundColor: '#25D366' }]} onPress={() => enviarParaMotoboy(p)}>
-                      <Text style={s.txtBranco}>📲 Motoboy</Text>
-                    </TouchableOpacity>
+                    {p.tipo_entrega !== 'retirada' && (
+                      <TouchableOpacity style={[s.btnAcao, { backgroundColor: '#25D366' }]} onPress={() => enviarParaMotoboy(p)}>
+                        <Text style={s.txtBranco}>📲 Motoboy</Text>
+                      </TouchableOpacity>
+                    )}
                     <TouchableOpacity style={[s.btnAcao, { backgroundColor: '#1E88E5' }]} onPress={() => supabase.from('pedidos').update({ status: 'entregue' }).eq('id', p.id).then(() => { carregarPedidos(loja.id); carregarLoja(userId); })}>
                       <Text style={s.txtBranco}>Concluir</Text>
                     </TouchableOpacity>
@@ -252,6 +395,60 @@ export default function LojistaScreen() {
                 )}
               </View>
             </View>
+          ))
+        )}
+
+        {aba === 'cupons' && (
+          !loja ? <Text style={s.aviso}>Cadastre sua loja primeiro.</Text> : (
+            <>
+              <View style={s.card}>
+                <Text style={s.titulo}>🎟️ Criar cupom da sua loja</Text>
+                <Text style={s.txt}>O desconto sai do seu ganho. O cupom aparece na sua loja e na tela inicial do app.</Text>
+                <TextInput style={s.input} placeholder="Código (ex.: PIZZA5)" autoCapitalize="characters" value={cupCodigo} onChangeText={setCupCodigo} />
+                <View style={s.rowGap}>
+                  <TextInput style={[s.input, { flex: 1 }]} placeholder="Desconto (R$)" keyboardType="decimal-pad" value={cupDesconto} onChangeText={setCupDesconto} />
+                  <TextInput style={[s.input, { flex: 1 }]} placeholder="Pedido mín. (R$)" keyboardType="decimal-pad" value={cupMinimo} onChangeText={setCupMinimo} />
+                </View>
+                <TextInput style={s.input} placeholder="Quanto você aceita gastar no total (R$)" keyboardType="decimal-pad" value={cupVerba} onChangeText={setCupVerba} />
+                <TouchableOpacity style={s.btnPrincipal} onPress={criarCupom}>
+                  <Text style={s.txtBranco}>Criar Cupom</Text>
+                </TouchableOpacity>
+              </View>
+              {cupons.length === 0 && <Text style={s.aviso}>Você ainda não criou cupons.</Text>}
+              {cupons.map((c) => (
+                <View key={c.id} style={[s.card, !c.ativo && { opacity: 0.55 }]}>
+                  <View style={s.rowBetween}>
+                    <Text style={s.titulo}>{c.codigo} • R$ {Number(c.valor_desconto).toFixed(2)} off</Text>
+                    <Text style={[s.badge, !c.ativo && { backgroundColor: '#EEE', color: '#777' }]}>{c.ativo ? 'ATIVO' : 'ENCERRADO'}</Text>
+                  </View>
+                  <Text style={s.txt}>Pedido mínimo R$ {Number(c.pedido_minimo).toFixed(2)} • Usado R$ {Number(c.verba_utilizada).toFixed(2)} de R$ {Number(c.limite_verba).toFixed(2)}</Text>
+                  {c.ativo && (
+                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#C62828', alignSelf: 'flex-start', marginTop: 6 }]} onPress={() => encerrarCupom(c)}>
+                      <Text style={s.txtBranco}>Encerrar cupom</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              ))}
+            </>
+          )
+        )}
+
+        {aba === 'reclamacoes' && reclamacaoAberta && (
+          <ChatReclamacao reclamacaoId={reclamacaoAberta} quem="loja" onVoltar={() => { setReclamacaoAberta(null); carregarReclamacoes(loja.id); }} />
+        )}
+        {aba === 'reclamacoes' && !reclamacaoAberta && (
+          !loja ? <Text style={s.aviso}>Cadastre sua loja primeiro.</Text> :
+          reclamacoes.length === 0 ? <Text style={s.aviso}>Nenhuma reclamação. 👏</Text> :
+          reclamacoes.map((r) => (
+            <TouchableOpacity key={r.id} style={s.card} onPress={() => setReclamacaoAberta(r.id)}>
+              <View style={s.rowBetween}>
+                <Text style={s.titulo}>Pedido #{r.pedido_id.slice(0, 6).toUpperCase()}</Text>
+                <Text style={[s.badge, r.status === 'resolvida' && { backgroundColor: '#E8F5E9', color: '#2E7D32' }]}>
+                  {r.status === 'resolvida' ? 'RESOLVIDA' : r.status === 'com_admin' ? 'COM O SUPORTE' : 'RESPONDER'}
+                </Text>
+              </View>
+              <Text style={s.txt}>👤 {r.perfis?.nome || 'Cliente'} • toque para abrir a conversa</Text>
+            </TouchableOpacity>
           ))
         )}
 
@@ -307,7 +504,25 @@ export default function LojistaScreen() {
                     <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#C62828' }]} onPress={() => supabase.from('produtos').delete().eq('id', prod.id).then(() => carregarProdutos(loja.id))}>
                       <Text style={s.txtBranco}>Excluir</Text>
                     </TouchableOpacity>
+                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#F57C00' }]} onPress={() => { setProdAdicionaisAberto(prodAdicionaisAberto === prod.id ? null : prod.id); setAddNome(''); setAddPreco(''); }}>
+                      <Text style={s.txtBranco}>Adicionais ({(adicionais[prod.id] || []).length})</Text>
+                    </TouchableOpacity>
                   </View>
+                  {prodAdicionaisAberto === prod.id && (
+                    <View style={s.boxItens}>
+                      {(adicionais[prod.id] || []).map((a) => (
+                        <View key={a.id} style={[s.rowBetween, { alignItems: 'center', marginBottom: 6 }]}>
+                          <Text style={[s.txt, { flex: 1, marginTop: 0 }]}>{a.nome} — + R$ {Number(a.preco).toFixed(2)}</Text>
+                          <TouchableOpacity onPress={() => excluirAdicional(a.id)}><Text style={{ color: '#C62828', fontWeight: 'bold' }}>Remover</Text></TouchableOpacity>
+                        </View>
+                      ))}
+                      <TextInput style={s.input} placeholder="Nome (ex.: Mais carne)" value={addNome} onChangeText={setAddNome} />
+                      <TextInput style={s.input} placeholder="Preço (ex.: 5,00)" keyboardType="decimal-pad" value={addPreco} onChangeText={setAddPreco} />
+                      <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#2E7D32' }]} onPress={() => salvarAdicional(prod.id)}>
+                        <Text style={s.txtBranco}>+ Salvar adicional</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
                 </View>
               ))}
             </>
@@ -318,17 +533,26 @@ export default function LojistaScreen() {
           <>
             {loja && (
               <View style={[s.card, { borderLeftWidth: 5, borderLeftColor: Number(loja.saldo_carteira) < 0 ? '#C62828' : '#2E7D32' }]}>
-                <Text style={s.titulo}>💰 Acerto com o SambaFood</Text>
+                <Text style={s.titulo}>
+                  {Number(loja.saldo_carteira) < 0
+                    ? '💰 A pagar ao SambaFood'
+                    : Number(loja.saldo_carteira) > 0
+                    ? '💰 A receber do SambaFood'
+                    : '💰 Acerto com o SambaFood'}
+                </Text>
                 <Text style={s.saldo}>R$ {Math.abs(Number(loja.saldo_carteira) || 0).toFixed(2)}</Text>
                 <Text style={s.txt}>
                   {Number(loja.saldo_carteira) < 0
-                    ? 'Você deve ao SambaFood a comissão dos pedidos pagos na entrega.'
+                    ? 'Comissão de 5% dos pedidos pagos na entrega.'
                     : Number(loja.saldo_carteira) > 0
-                    ? 'O SambaFood te deve esse valor, dos cupons de desconto que passaram da comissão.'
+                    ? 'Cupons do SambaFood usados nos seus pedidos.'
                     : 'Tudo acertado.'}
                 </Text>
                 <Text style={[s.txt, { marginTop: 6 }]}>
-                  Vendas pagas pelo app (Pix ou cartão) caem direto na sua conta Mercado Pago, com a comissão do SambaFood já descontada automaticamente.
+                  O acerto é por Pix no fim do dia e já desconta uma coisa da outra: paga-se só a diferença.
+                </Text>
+                <Text style={[s.txt, { marginTop: 6 }]}>
+                  Vendas pagas pelo app (Pix ou cartão) caem na hora na sua conta Mercado Pago.
                 </Text>
               </View>
             )}
@@ -336,9 +560,39 @@ export default function LojistaScreen() {
             <View style={s.card}>
               <Text style={s.titulo}>🏪 Dados da Loja</Text>
               <View style={s.rowBetween}>
-                <Text style={s.txt}>Loja Aberta:</Text>
-                <Switch value={aberta} onValueChange={setAberta} />
+                <Text style={s.txt}>Cliente pode buscar no local (retirada):</Text>
+                <Switch value={aceitaRetirada} onValueChange={setAceitaRetirada} />
               </View>
+              <View style={s.rowBetween}>
+                <Text style={s.txt}>Abrir e fechar sozinha pelo horário:</Text>
+                <Switch value={horarioAuto} onValueChange={setHorarioAuto} />
+              </View>
+              {horarioAuto ? (
+                <View>
+                  {DIAS.map((nomeDia, i) => {
+                    const h = horarios[String(i)];
+                    const mudar = (campo, v) => setHorarios((x) => ({ ...x, [String(i)]: { ...x[String(i)], [campo]: v } }));
+                    return (
+                      <View key={i} style={[s.rowGap, { alignItems: 'center' }]}>
+                        <Text style={[s.txt, { width: 40, marginTop: 0 }]}>{nomeDia}</Text>
+                        {h.fechado ? <Text style={[s.txt, { flex: 1, marginTop: 0 }]}>Fechado</Text> : (
+                          <>
+                            <TextInput style={[s.input, { flex: 1 }]} placeholder="18:00" value={h.abre} onChangeText={(v) => mudar('abre', v)} maxLength={5} />
+                            <TextInput style={[s.input, { flex: 1 }]} placeholder="23:00" value={h.fecha} onChangeText={(v) => mudar('fecha', v)} maxLength={5} />
+                          </>
+                        )}
+                        <Switch value={!h.fechado} onValueChange={(v) => mudar('fechado', !v)} />
+                      </View>
+                    );
+                  })}
+                  <Text style={s.txt}>Desligue o botão do dia em que a loja não abre.</Text>
+                </View>
+              ) : (
+                <View style={s.rowBetween}>
+                  <Text style={s.txt}>Loja Aberta:</Text>
+                  <Switch value={aberta} onValueChange={setAberta} />
+                </View>
+              )}
               <TextInput style={s.input} placeholder="Nome do Estabelecimento" value={nomeLoja} onChangeText={setNomeLoja} />
               <TextInput style={s.input} placeholder="Categoria (Lanches, Pizzaria, Açaí...)" value={categoriaLoja} onChangeText={setCategoriaLoja} />
               <TouchableOpacity style={s.btnGps} onPress={capturarGpsLoja}>
@@ -362,7 +616,8 @@ export default function LojistaScreen() {
 
 
             <View style={s.card}>
-              <Text style={s.titulo}>🛵 Entrega (100% do Lojista)</Text>
+              <Text style={s.titulo}>🛵 Entrega (o valor é todo seu)</Text>
+              <Text style={s.txt}>Nos pedidos pagos pelo app, o Mercado Pago desconta a taxa dele sobre o valor da entrega.</Text>
               <View style={s.rowGap}>
                 <TouchableOpacity style={[s.btnTipo, tipoFrete === 'fixo' && s.btnTipoAtivo]} onPress={() => setTipoFrete('fixo')}>
                   <Text style={tipoFrete === 'fixo' ? s.txtBranco : s.txtEscuro}>Taxa Fixa</Text>
@@ -408,9 +663,9 @@ const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F5F5F5' },
   centro: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   tabs: { flexDirection: 'row', backgroundColor: '#FFF', elevation: 2 },
-  tab: { flex: 1, padding: 14, alignItems: 'center', borderBottomWidth: 3, borderBottomColor: 'transparent' },
+  tab: { flex: 1, paddingVertical: 14, paddingHorizontal: 2, alignItems: 'center', borderBottomWidth: 3, borderBottomColor: 'transparent' },
   tabAtiva: { borderBottomColor: '#EA1D2C' },
-  tabTxt: { fontWeight: '600', color: '#666' },
+  tabTxt: { fontWeight: '600', color: '#666', fontSize: 12, textAlign: 'center' },
   tabTxtAtiva: { color: '#EA1D2C', fontWeight: 'bold' },
   scroll: { padding: 16, paddingBottom: 40 },
   aviso: { textAlign: 'center', marginTop: 40, color: '#666', fontSize: 16 },
