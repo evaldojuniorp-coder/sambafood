@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { avisar, confirmar } from '../lib/avisar';
@@ -229,7 +230,18 @@ export default function LojistaScreen() {
       aspect: [1, 1],
       quality: 0.6,
     });
-    if (!res.canceled && res.assets?.length) setProdImagem(res.assets[0].uri);
+    if (res.canceled || !res.assets?.length) return;
+    const foto = res.assets[0];
+    try {
+      // Deixa a foto leve: no máximo 800 px de largura, JPEG 70% (~50 a 100 KB)
+      const acoes = (foto.width || 0) > 800 ? [{ resize: { width: 800 } }] : [];
+      const leve = await ImageManipulator.manipulateAsync(foto.uri, acoes, {
+        compress: 0.7, format: ImageManipulator.SaveFormat.JPEG,
+      });
+      setProdImagem(leve.uri);
+    } catch (e) {
+      setProdImagem(foto.uri);
+    }
   }
 
   async function enviarImagem(uri) {
