@@ -16,8 +16,10 @@
       "package": "com.sambafood.app",
       "permissions": [
         "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
-      ]
+        "ACCESS_FINE_LOCATION",
+        "POST_NOTIFICATIONS"
+      ],
+      "versionCode": 1
     },
     "web": {
       "bundler": "metro"
@@ -34,6 +36,12 @@
         "expo-image-picker",
         {
           "photosPermission": "Permitir que o SambaFood acesse suas fotos para adicionar imagens dos produtos."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#FF6B00"
         }
       ]
     ]

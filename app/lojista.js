@@ -9,6 +9,7 @@ import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { avisar, confirmar } from '../lib/avisar';
 import ChatReclamacao from '../components/ChatReclamacao';
+import { registrarAvisosLoja } from '../lib/notificacoes';
 
 const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const HORARIOS_PADRAO = Object.fromEntries(DIAS.map((_, i) => [String(i), { abre: '18:00', fecha: '23:00', fechado: false }]));
@@ -94,6 +95,7 @@ export default function LojistaScreen() {
       carregarCupons(data.id);
       carregarReclamacoes(data.id);
       escutarPedidos(data.id, uid);
+      registrarAvisosLoja();
     } else {
       setAba('config');
     }
