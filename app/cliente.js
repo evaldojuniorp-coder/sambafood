@@ -6,7 +6,7 @@ import {
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
-import { avisar } from '../lib/avisar';
+import { avisar, confirmar } from '../lib/avisar';
 import ChatReclamacao from '../components/ChatReclamacao';
 import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido } from '../lib/calculos';
 
@@ -54,6 +54,7 @@ export default function ClienteScreen() {
   // Reclamações
   const [minhasReclamacoes, setMinhasReclamacoes] = useState({}); // pedido_id -> reclamação
   const [reclamacaoAberta, setReclamacaoAberta] = useState(null);
+  const [pedidoExpandido, setPedidoExpandido] = useState(null);
 
   useEffect(() => { iniciar(); }, []);
 
@@ -125,6 +126,14 @@ export default function ClienteScreen() {
     if (!loja) return avisar('Loja indisponível', 'Esta loja não está aceitando pedidos agora.');
     setBusca(''); setResultado(null);
     abrirLoja(loja);
+  }
+
+  async function confirmarRecebimento(p) {
+    if (!(await confirmar('Recebeu o pedido?', 'Confirme só se o pedido já chegou nas suas mãos.', 'Recebi'))) return;
+    const { data, error } = await supabase.rpc('confirmar_recebimento', { p_pedido: p.id });
+    if (error || !data) return avisar('Não foi possível confirmar', 'Tente de novo em alguns instantes.');
+    avisar('Bom apetite! 😋', 'Pedido marcado como entregue.');
+    carregarMeusPedidos(userId);
   }
 
   async function carregarReclamacoes(uid) {
@@ -210,7 +219,7 @@ export default function ClienteScreen() {
   async function carregarMeusPedidos(uid) {
     const { data } = await supabase
       .from('pedidos')
-      .select('*, lojas(nome)')
+      .select('*, lojas(nome), pedido_itens(*)')
       .eq('cliente_id', uid)
       .order('criado_em', { ascending: false });
     if (data) setMeusPedidos(data);
@@ -567,8 +576,47 @@ export default function ClienteScreen() {
                 <Text style={s.titulo}>{p.lojas?.nome}</Text>
                 <Text style={s.badge}>{(STATUS_LABEL[p.status] || p.status).toUpperCase()}</Text>
               </View>
-              <Text style={s.txt}>Total pago: R$ {Number(p.total_cliente).toFixed(2)}</Text>
-              <Text style={s.txt}>Endereço: {p.endereco_entrega}</Text>
+              <Text style={s.txt}>{new Date(p.criado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} • Total R$ {Number(p.total_cliente).toFixed(2)}</Text>
+
+              {!['aguardando_pagamento', 'cancelado'].includes(p.status) && (
+                <View style={s.etapas}>
+                  {['pendente', 'preparo', 'saiu_entrega', 'entregue'].map((etapa, i, arr) => {
+                    const atual = arr.indexOf(p.status);
+                    const feito = i <= atual;
+                    return (
+                      <View key={etapa} style={{ flex: 1, alignItems: 'center' }}>
+                        <View style={[s.bolinha, feito && s.bolinhaFeita]} />
+                        <Text style={[s.etapaTxt, feito && { color: '#EA1D2C', fontWeight: 'bold' }]}>{STATUS_LABEL[etapa]}</Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+
+              <TouchableOpacity onPress={() => setPedidoExpandido(pedidoExpandido === p.id ? null : p.id)}>
+                <Text style={{ color: '#EA1D2C', fontWeight: 'bold', marginTop: 8 }}>{pedidoExpandido === p.id ? '▲ Esconder detalhes' : '▼ Ver detalhes do pedido'}</Text>
+              </TouchableOpacity>
+              {pedidoExpandido === p.id && (
+                <View style={s.resumoBox}>
+                  <Text style={[s.txt, { fontWeight: 'bold', marginTop: 0 }]}>Pedido #{p.id.slice(0, 6).toUpperCase()}</Text>
+                  {(p.pedido_itens || []).map((i) => (
+                    <Text key={i.id} style={s.txt}>{i.quantidade}x {i.nome_produto} — R$ {(Number(i.preco_unitario) * i.quantidade).toFixed(2)}</Text>
+                  ))}
+                  <Text style={[s.txt, { marginTop: 8 }]}>Produtos: R$ {Number(p.subtotal_produtos).toFixed(2)}</Text>
+                  <Text style={s.txt}>Entrega: R$ {Number(p.valor_entrega).toFixed(2)}</Text>
+                  {Number(p.taxa_conveniencia) > 0 && <Text style={s.txt}>Taxa do cartão: R$ {Number(p.taxa_conveniencia).toFixed(2)}</Text>}
+                  {Number(p.desconto_cupom) > 0 && <Text style={s.verde}>Cupom {p.cupom_codigo}: - R$ {Number(p.desconto_cupom).toFixed(2)}</Text>}
+                  <Text style={s.totalTxt}>Total: R$ {Number(p.total_cliente).toFixed(2)}</Text>
+                  <Text style={s.txt}>Pagamento: {p.metodo_pagamento === 'pix_online' ? 'Pix pelo app' : p.metodo_pagamento === 'cartao_online' ? 'Cartão pelo app' : 'Na entrega'}</Text>
+                  <Text style={s.txt}>Endereço: {p.endereco_entrega}</Text>
+                </View>
+              )}
+
+              {p.status === 'saiu_entrega' && (
+                <TouchableOpacity style={[s.btnPrincipal, { backgroundColor: '#2E7D32' }]} onPress={() => confirmarRecebimento(p)}>
+                  <Text style={s.txtBranco}>✅ Recebi meu pedido</Text>
+                </TouchableOpacity>
+              )}
   {pixCopiaCola !== '' && p.status === 'aguardando_pagamento' && (
     <TouchableOpacity
       style={[s.btnGps, { backgroundColor: '#009EE3', marginTop: 8 }]}
@@ -636,6 +684,10 @@ const s = StyleSheet.create({
   txtEscuro: { color: '#444', fontWeight: 'bold', fontSize: 12 },
   btnSair: { padding: 16, alignItems: 'center' },
   txtSair: { color: '#C62828', fontWeight: 'bold' },
+  etapas: { flexDirection: 'row', marginTop: 12 },
+  bolinha: { width: 14, height: 14, borderRadius: 7, backgroundColor: '#DDD' },
+  bolinhaFeita: { backgroundColor: '#EA1D2C' },
+  etapaTxt: { fontSize: 11, color: '#999', marginTop: 4, textAlign: 'center' },
   secao: { fontSize: 16, fontWeight: 'bold', color: '#333', marginTop: 6, marginBottom: 8 },
   buscaBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FFF', borderRadius: 12, paddingHorizontal: 12, marginBottom: 14, elevation: 2, borderWidth: 1, borderColor: '#EEE' },
   buscaInput: { flex: 1, paddingVertical: 12, fontSize: 15 },
