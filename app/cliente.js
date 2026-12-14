@@ -8,7 +8,7 @@ import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { avisar, confirmar } from '../lib/avisar';
 import ChatPedido from '../components/ChatPedido';
-import { abrirWhatsApp, EMAIL_SUPORTE } from '../lib/contato';
+import { EMAIL_SUPORTE } from '../lib/contato';
 import { COLUNAS_LOJA } from '../lib/lojas';
 import { registrarAvisosCliente, desligarAvisosCliente } from '../lib/notificacoes';
 import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido, comAbertaAgora } from '../lib/calculos';
@@ -282,7 +282,7 @@ export default function ClienteScreen() {
   async function carregarMeusPedidos(uid) {
     const { data } = await supabase
       .from('pedidos')
-      .select('*, lojas(nome, whatsapp), pedido_itens(*)')
+      .select('*, lojas(nome), pedido_itens(*)')
       .eq('cliente_id', uid)
       .order('criado_em', { ascending: false });
     if (data) setMeusPedidos(data);
@@ -777,16 +777,9 @@ export default function ClienteScreen() {
   )}
 
               {!['aguardando_pagamento', 'cancelado'].includes(p.status) && (
-                <View style={[s.rowGap, { marginTop: 8 }]}>
-                  <TouchableOpacity style={[s.btnGps, { flex: 1, backgroundColor: '#F57C00' }]} onPress={() => setChatPedido(p)}>
-                    <Text style={s.txtBranco}>💬 Entrar em contato com a loja</Text>
-                  </TouchableOpacity>
-                  {p.lojas?.whatsapp ? (
-                    <TouchableOpacity style={[s.btnGps, { flex: 1, backgroundColor: '#25D366' }]} onPress={() => abrirWhatsApp(p.lojas.whatsapp, `Olá! Sobre o meu pedido #${p.id.slice(0, 6).toUpperCase()} no SambaFood.`)}>
-                      <Text style={s.txtBranco}>WhatsApp da loja</Text>
-                    </TouchableOpacity>
-                  ) : null}
-                </View>
+                <TouchableOpacity style={[s.btnGps, { backgroundColor: '#F57C00', marginTop: 8 }]} onPress={() => setChatPedido(p)}>
+                  <Text style={s.txtBranco}>💬 Entrar em contato com a loja</Text>
+                </TouchableOpacity>
               )}
 
               {p.status === 'saiu_entrega' && p.entregador_lat && (
