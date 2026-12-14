@@ -10,6 +10,9 @@ import { supabase } from '../lib/supabase';
 import { avisar, confirmar } from '../lib/avisar';
 import ChatReclamacao from '../components/ChatReclamacao';
 
+const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const HORARIOS_PADRAO = Object.fromEntries(DIAS.map((_, i) => [String(i), { abre: '18:00', fecha: '23:00', fechado: false }]));
+
 export default function LojistaScreen() {
   const router = useRouter();
   const [aba, setAba] = useState('pedidos');
@@ -23,8 +26,7 @@ export default function LojistaScreen() {
   const [lngLoja, setLngLoja] = useState(null);
   const [aberta, setAberta] = useState(true);
   const [horarioAuto, setHorarioAuto] = useState(false);
-  const [horarioAbre, setHorarioAbre] = useState('18:00');
-  const [horarioFecha, setHorarioFecha] = useState('23:00');
+  const [horarios, setHorarios] = useState(HORARIOS_PADRAO);
 
   const [tipoFrete, setTipoFrete] = useState('fixo');
   const [freteFixoValor, setFreteFixoValor] = useState('5.00');
@@ -79,8 +81,7 @@ export default function LojistaScreen() {
       setLngLoja(data.longitude);
       setAberta(data.aberta);
       setHorarioAuto(!!data.horario_auto);
-      setHorarioAbre(data.horario_abre || '18:00');
-      setHorarioFecha(data.horario_fecha || '23:00');
+      setHorarios(data.horarios || Object.fromEntries(DIAS.map((_, i) => [String(i), { abre: data.horario_abre || '18:00', fecha: data.horario_fecha || '23:00', fechado: false }])));
       setTipoFrete(data.tipo_frete || 'fixo');
       setFreteFixoValor(String(data.frete_fixo_valor ?? '5.00'));
       setFreteGratisAcima(data.frete_gratis_acima ? String(data.frete_gratis_acima) : '');
@@ -189,13 +190,14 @@ export default function LojistaScreen() {
   async function salvarLoja() {
     if (!nomeLoja || !latLoja) return avisar('Atenção', 'Preencha o nome e capture o GPS da loja.');
     const hora = /^([01]?\d|2[0-3]):[0-5]\d$/;
-    if (horarioAuto && (!hora.test(horarioAbre.trim()) || !hora.test(horarioFecha.trim()))) {
-      return avisar('Horário inválido', 'Use o formato 18:00 para abrir e fechar.');
+    const ruim = DIAS.find((_, i) => { const h = horarios[String(i)]; return !h.fechado && (!hora.test(h.abre.trim()) || !hora.test(h.fecha.trim())); });
+    if (horarioAuto && ruim) {
+      return avisar('Horário inválido', `Confira o horário de ${ruim}. Use o formato 18:00.`);
     }
     const dados = {
       dono_id: userId, nome: nomeLoja.trim(), categoria: categoriaLoja.trim(),
       latitude: latLoja, longitude: lngLoja, aberta,
-      horario_auto: horarioAuto, horario_abre: horarioAbre.trim(), horario_fecha: horarioFecha.trim(),
+      horario_auto: horarioAuto, horarios,
       tipo_frete: tipoFrete,
       frete_fixo_valor: parseFloat(freteFixoValor.replace(',', '.')) || 0,
       frete_gratis_acima: freteGratisAcima ? parseFloat(freteGratisAcima.replace(',', '.')) : null,
@@ -542,9 +544,24 @@ export default function LojistaScreen() {
                 <Switch value={horarioAuto} onValueChange={setHorarioAuto} />
               </View>
               {horarioAuto ? (
-                <View style={s.rowGap}>
-                  <TextInput style={[s.input, { flex: 1 }]} placeholder="Abre (18:00)" value={horarioAbre} onChangeText={setHorarioAbre} maxLength={5} />
-                  <TextInput style={[s.input, { flex: 1 }]} placeholder="Fecha (23:00)" value={horarioFecha} onChangeText={setHorarioFecha} maxLength={5} />
+                <View>
+                  {DIAS.map((nomeDia, i) => {
+                    const h = horarios[String(i)];
+                    const mudar = (campo, v) => setHorarios((x) => ({ ...x, [String(i)]: { ...x[String(i)], [campo]: v } }));
+                    return (
+                      <View key={i} style={[s.rowGap, { alignItems: 'center' }]}>
+                        <Text style={[s.txt, { width: 40, marginTop: 0 }]}>{nomeDia}</Text>
+                        {h.fechado ? <Text style={[s.txt, { flex: 1, marginTop: 0 }]}>Fechado</Text> : (
+                          <>
+                            <TextInput style={[s.input, { flex: 1 }]} placeholder="18:00" value={h.abre} onChangeText={(v) => mudar('abre', v)} maxLength={5} />
+                            <TextInput style={[s.input, { flex: 1 }]} placeholder="23:00" value={h.fecha} onChangeText={(v) => mudar('fecha', v)} maxLength={5} />
+                          </>
+                        )}
+                        <Switch value={!h.fechado} onValueChange={(v) => mudar('fechado', !v)} />
+                      </View>
+                    );
+                  })}
+                  <Text style={s.txt}>Desligue o botão do dia em que a loja não abre.</Text>
                 </View>
               ) : (
                 <View style={s.rowBetween}>
