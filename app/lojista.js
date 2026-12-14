@@ -184,11 +184,13 @@ export default function LojistaScreen() {
     Linking.openURL(`https://wa.me/?text=${encodeURIComponent(msg)}`);
   }
 
-  function conectarMercadoPago() {
+  async function conectarMercadoPago() {
+    const { data: estado, error } = await supabase.rpc('gerar_estado_mp');
+    if (error || !estado) return Alert.alert('Erro', 'Não foi possível iniciar a conexão com o Mercado Pago.');
     const clientId = '7641405556616639';
     const redirectUri = encodeURIComponent('https://jpitwlosmrvkgdlveawt.supabase.co/functions/v1/mp-oauth');
     const baseAuth = 'https://auth.mercadopago.com.br/authorization';
-    const url = `${baseAuth}?client_id=${clientId}&response_type=code&platform_id=mp&state=${loja.id}&redirect_uri=${redirectUri}`;
+    const url = `${baseAuth}?client_id=${clientId}&response_type=code&platform_id=mp&state=${estado}&redirect_uri=${redirectUri}`;
     Linking.openURL(url);
   }
 
@@ -342,15 +344,15 @@ export default function LojistaScreen() {
 
               {loja && (
                 <TouchableOpacity
-                  style={[s.btnGps, { backgroundColor: loja.mp_access_token ? '#2E7D32' : '#009EE3', marginTop: 8 }]}
+                  style={[s.btnGps, { backgroundColor: loja.mp_conectado ? '#2E7D32' : '#009EE3', marginTop: 8 }]}
                   onPress={conectarMercadoPago}
                 >
                   <Text style={s.txtBranco}>
-                    {loja.mp_access_token ? '✅ Mercado Pago Conectado (Split Ativo)' : '💳 Conectar Conta Mercado Pago'}
+                    {loja.mp_conectado ? '✅ Mercado Pago Conectado (Split Ativo)' : '💳 Conectar Conta Mercado Pago'}
                   </Text>
                 </TouchableOpacity>
               )}
-              {loja && !loja.mp_access_token && (
+              {loja && !loja.mp_conectado && (
                 <Text style={[s.txt, { marginTop: 6 }]}>Conecte sua conta Mercado Pago para receber os pagamentos online direto na sua conta.</Text>
               )}
             </View>

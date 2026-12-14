@@ -106,11 +106,11 @@ export default function AdminScreen() {
         </View>
       ))}
 
-      <Text style={s.secao}>Acerto Financeiro (Vendas na Entrega)</Text>
+      <Text style={s.secao}>Comissões a Receber (Vendas na Entrega)</Text>
       {lojas.map((l) => (
         <View key={l.id} style={s.card}>
           <Text style={s.titulo}>{l.nome}</Text>
-          <Text style={s.txt}>Chave Pix: {l.chave_pix || 'Não informada'}</Text>
+          <Text style={s.txt}>Mercado Pago: {l.mp_conectado ? 'Conectado' : 'Não conectado'}</Text>
           <Text style={{ fontSize: 18, fontWeight: 'bold', color: Number(l.saldo_carteira) >= 0 ? '#2E7D32' : '#C62828', marginVertical: 6 }}>
             Saldo: R$ {Number(l.saldo_carteira).toFixed(2)}
           </Text>

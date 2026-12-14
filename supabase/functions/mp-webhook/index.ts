@@ -1,8 +1,5 @@
 // Webhook do Mercado Pago: confirma o pedido só depois que o pagamento é APROVADO.
 // Deploy: supabase functions deploy mp-webhook --no-verify-jwt
-// Em criar-pagamento-split, envie para o Mercado Pago:
-//   external_reference: pedidoId
-//   notification_url: `https://jpitwlosmrvkgdlveawt.supabase.co/functions/v1/mp-webhook?pedido=${pedidoId}`
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const supabase = createClient(
@@ -22,8 +19,11 @@ Deno.serve(async (req) => {
 
     // Pega o token do lojista (o pagamento com split é criado na conta dele)
     const { data: pedido } = await supabase
-      .from('pedidos').select('id, status, lojas(mp_access_token)').eq('id', pedidoId).single();
-    const token = (pedido as any)?.lojas?.mp_access_token;
+      .from('pedidos').select('id, status, loja_id').eq('id', pedidoId).single();
+    const { data: mp } = pedido
+      ? await supabase.from('lojas_mp').select('access_token').eq('loja_id', pedido.loja_id).single()
+      : { data: null };
+    const token = mp?.access_token;
     if (!pedido || !token) return new Response('pedido ou token não encontrado', { status: 200 });
 
     // Confere o pagamento direto no Mercado Pago (nunca confia só no aviso)

@@ -1,0 +1,84 @@
+// Cria o pagamento no Mercado Pago com split (comissão do SambaFood vai pra conta do app).
+// Pix: devolve o QR Code (copia e cola). Cartão: devolve o link do Checkout (init_point).
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+const URL_SB = Deno.env.get('SUPABASE_URL')!;
+const admin = createClient(URL_SB, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+};
+const json = (b: unknown, status = 200) =>
+  new Response(JSON.stringify(b), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  try {
+    // Quem está pedindo (usuário logado no app)
+    const jwt = (req.headers.get('Authorization') || '').replace('Bearer ', '');
+    const { data: { user } } = await admin.auth.getUser(jwt);
+    if (!user) return json({ erro: 'Não autenticado' }, 401);
+
+    const { pedidoId } = await req.json();
+    const { data: pedido } = await admin
+      .from('pedidos')
+      .select('id, cliente_id, loja_id, status, metodo_pagamento, total_cliente, comissao_app, taxa_conveniencia, lojas(nome)')
+      .eq('id', pedidoId).single();
+    if (!pedido || pedido.cliente_id !== user.id) return json({ erro: 'Pedido não encontrado' }, 404);
+    if (pedido.status !== 'aguardando_pagamento') return json({ erro: 'Pedido não está aguardando pagamento' }, 400);
+
+    const { data: mp } = await admin.from('lojas_mp').select('access_token').eq('loja_id', pedido.loja_id).single();
+    if (!mp?.access_token) return json({ erro: 'Loja sem Mercado Pago conectado' }, 400);
+
+    const total = Number(pedido.total_cliente);
+    // Sua parte: comissão + taxa de conveniência do cartão
+    const taxaApp = Number((Number(pedido.comissao_app) + Number(pedido.taxa_conveniencia || 0)).toFixed(2));
+    const notificacao = `${URL_SB}/functions/v1/mp-webhook?pedido=${pedido.id}`;
+    const nomeLoja = (pedido as any).lojas?.nome || 'SambaFood';
+    const headers = {
+      Authorization: `Bearer ${mp.access_token}`,
+      'Content-Type': 'application/json',
+      'X-Idempotency-Key': `${pedido.id}-${pedido.metodo_pagamento}`,
+    };
+
+    if (pedido.metodo_pagamento === 'pix_online') {
+      const r = await fetch('https://api.mercadopago.com/v1/payments', {
+        method: 'POST', headers,
+        body: JSON.stringify({
+          transaction_amount: total,
+          description: `Pedido ${nomeLoja} #${pedido.id.slice(0, 6).toUpperCase()}`,
+          payment_method_id: 'pix',
+          payer: { email: user.email },
+          application_fee: taxaApp,
+          external_reference: pedido.id,
+          notification_url: notificacao,
+        }),
+      });
+      const pg = await r.json();
+      if (!r.ok) return json({ erro: 'Mercado Pago recusou', detalhe: pg }, 400);
+      return json(pg);
+    }
+
+    if (pedido.metodo_pagamento === 'cartao_online') {
+      const r = await fetch('https://api.mercadopago.com/checkout/preferences', {
+        method: 'POST', headers,
+        body: JSON.stringify({
+          items: [{ title: `Pedido ${nomeLoja}`, quantity: 1, unit_price: total, currency_id: 'BRL' }],
+          payer: { email: user.email },
+          marketplace_fee: taxaApp,
+          external_reference: pedido.id,
+          notification_url: notificacao,
+          payment_methods: { excluded_payment_types: [{ id: 'ticket' }, { id: 'bank_transfer' }] },
+          back_urls: { success: 'sambafood://cliente', failure: 'sambafood://cliente', pending: 'sambafood://cliente' },
+        }),
+      });
+      const pref = await r.json();
+      if (!r.ok) return json({ erro: 'Mercado Pago recusou', detalhe: pref }, 400);
+      return json({ init_point: pref.init_point, id: pref.id });
+    }
+
+    return json({ erro: 'Método inválido' }, 400);
+  } catch (e) {
+    return json({ erro: (e as Error).message }, 500);
+  }
+});

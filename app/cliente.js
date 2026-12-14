@@ -76,6 +76,7 @@ export default function ClienteScreen() {
     setLojaSelecionada(loja);
     setCarrinho([]);
     setCupomAplicado(null);
+    setMetodoPagamento(loja.mp_conectado ? 'pix_online' : 'entrega');
     const { data } = await supabase.from('produtos').select('*').eq('loja_id', loja.id).eq('disponivel', true);
     if (data) setProdutos(data);
   }
@@ -137,6 +138,9 @@ export default function ClienteScreen() {
 
     async function finalizarPedido() {
     if (carrinho.length === 0) return Alert.alert('Carrinho vazio', 'Adicione itens antes de pedir.');
+    if (metodoPagamento !== 'entrega' && !lojaSelecionada.mp_conectado) {
+      return Alert.alert('Pagamento online indisponível', 'Esta loja ainda só aceita pagamento na entrega.');
+    }
     if (!endereco.trim() || !latCliente) {
       return Alert.alert('Endereço obrigatório', 'Digite seu endereço e toque em "Marcar Minha Localização GPS".');
     }
@@ -194,17 +198,12 @@ export default function ClienteScreen() {
     }));
     await supabase.from('pedido_itens').insert(itensInsert);
     if (metodoPagamento !== 'entrega') {
-      const { data: { user } } = await supabase.auth.getUser();
       const { data: pgto, error: erroPgto } = await supabase.functions.invoke('criar-pagamento-split', {
-        body: {
-          pedidoId: pedidoCriado.id,
-          metodoPagamento,
-          emailCliente: user.email,
-        },
+        body: { pedidoId: pedidoCriado.id },
       });
 
       const codigoPix = pgto?.point_of_interaction?.transaction_data?.qr_code;
-      const linkCartao = pgto?.init_point || pgto?.sandbox_init_point;
+      const linkCartao = pgto?.init_point;
 
       if (erroPgto || (metodoPagamento === 'pix_online' && !codigoPix) || (metodoPagamento === 'cartao_online' && !linkCartao)) {
         await supabase.from('pedidos').update({ status: 'cancelado' }).eq('id', pedidoCriado.id);
@@ -222,10 +221,7 @@ export default function ClienteScreen() {
     }
 
     if (cupomAplicado) {
-      await supabase
-        .from('cupons')
-        .update({ verba_utilizada: Number(cupomAplicado.verba_utilizada) + Number(resumo.descontoCupom) })
-        .eq('id', cupomAplicado.id);
+      await supabase.rpc('consumir_cupom', { p_codigo: cupomAplicado.codigo, p_valor: resumo.descontoCupom });
     }
 
     if (metodoPagamento === 'entrega') {
@@ -248,7 +244,7 @@ export default function ClienteScreen() {
     valorEntrega: freteAtual.valor,
     metodoPagamento,
     descontoCupom: cupomAplicado ? cupomAplicado.valor_desconto : 0,
-    taxaComissaoPercent: configApp.taxa_pix_entrega,
+    taxaComissaoPercent: metodoPagamento === 'cartao_online' ? configApp.taxa_cartao_online : configApp.taxa_pix_entrega,
     taxaConvenienciaCartao: configApp.taxa_conveniencia_cartao,
   });
 
@@ -355,7 +351,7 @@ export default function ClienteScreen() {
                     { id: 'pix_online', label: 'Pix App' },
                     { id: 'cartao_online', label: 'Cartão App' },
                     { id: 'entrega', label: 'Na Entrega' },
-                  ].map((m) => (
+                  ].filter((m) => m.id === 'entrega' || lojaSelecionada.mp_conectado).map((m) => (
                     <TouchableOpacity
                       key={m.id}
                       style={[s.btnPag, metodoPagamento === m.id && s.btnPagAtivo]}
