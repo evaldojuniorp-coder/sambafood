@@ -29,6 +29,12 @@
         {
           "locationAlwaysAndWhenInUsePermission": "Permitir que o SambaFood use sua localização para entregas e rastreamento."
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Permitir que o SambaFood acesse suas fotos para adicionar imagens dos produtos."
+        }
       ]
     ]
   }
