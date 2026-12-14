@@ -669,7 +669,13 @@ export default function LojistaScreen() {
                 </TouchableOpacity>
               )}
               {loja && !loja.mp_conectado && (
-                <Text style={[s.txt, { marginTop: 6 }]}>Conecte sua conta Mercado Pago para receber os pagamentos online direto na sua conta.</Text>
+                <Text style={[s.txt, { marginTop: 6 }]}>Conecte sua conta Mercado Pago para receber os pagamentos online direto na sua conta. Sem ela, sua loja pode não aparecer para os clientes.</Text>
+              )}
+              {loja && !loja.ativa && (
+                <Text style={[s.txt, { marginTop: 6, color: '#C62828', fontWeight: 'bold' }]}>⚠️ Sua loja foi retirada do app pelo SambaFood. Fale com sambafood.app@gmail.com.</Text>
+              )}
+              {loja && loja.entrega_bloqueada && (
+                <Text style={[s.txt, { marginTop: 6, color: '#C62828', fontWeight: 'bold' }]}>⚠️ Pagamento na entrega bloqueado até o acerto com o SambaFood. Você continua recebendo pedidos pagos pelo app.</Text>
               )}
             </View>
 
