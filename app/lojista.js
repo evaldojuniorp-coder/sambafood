@@ -39,6 +39,10 @@ export default function LojistaScreen() {
   const [prodCategoria, setProdCategoria] = useState('Lanches');
   const [prodImagem, setProdImagem] = useState(null); // URI local (nova foto) ou URL pública (já salva)
   const [salvandoProduto, setSalvandoProduto] = useState(false);
+  const [adicionais, setAdicionais] = useState({}); // produto_id -> [adicionais]
+  const [prodAdicionaisAberto, setProdAdicionaisAberto] = useState(null);
+  const [addNome, setAddNome] = useState('');
+  const [addPreco, setAddPreco] = useState('');
   const [pedidos, setPedidos] = useState([]);
 
   // Cupons da loja
@@ -141,6 +145,25 @@ export default function LojistaScreen() {
   async function carregarProdutos(lojaId) {
     const { data } = await supabase.from('produtos').select('*').eq('loja_id', lojaId).order('criado_em', { ascending: false });
     if (data) setProdutos(data);
+    const { data: adds } = await supabase.from('produto_adicionais').select('*').eq('loja_id', lojaId).order('criado_em');
+    const mapa = {};
+    (adds || []).forEach((a) => { (mapa[a.produto_id] = mapa[a.produto_id] || []).push(a); });
+    setAdicionais(mapa);
+  }
+
+  async function salvarAdicional(produtoId) {
+    const nome = addNome.trim();
+    const preco = parseFloat(addPreco.replace(',', '.'));
+    if (!nome || isNaN(preco) || preco < 0) return avisar('Falta informação', 'Digite o nome do adicional e o preço (ex.: 5,00).');
+    const { error } = await supabase.from('produto_adicionais').insert({ produto_id: produtoId, loja_id: loja.id, nome, preco });
+    if (error) return avisar('Erro', 'Não foi possível salvar o adicional.');
+    setAddNome(''); setAddPreco('');
+    carregarProdutos(loja.id);
+  }
+
+  async function excluirAdicional(id) {
+    await supabase.from('produto_adicionais').delete().eq('id', id);
+    carregarProdutos(loja.id);
   }
 
   async function carregarPedidos(lojaId) {
@@ -238,7 +261,12 @@ export default function LojistaScreen() {
     const destino = p.cliente_lat ? `${p.cliente_lat},${p.cliente_lng}` : encodeURIComponent(p.endereco_entrega || '');
     const rota = `https://www.google.com/maps/dir/?api=1&destination=${destino}`;
     const rastreio = `sambafood://entregador?token=${p.token_entregador}`;
-    const itens = (p.pedido_itens || []).map((i) => `• ${i.quantidade}x ${i.nome_produto}`).join('\n');
+    const itens = (p.pedido_itens || []).map((i) => {
+      let l = `• ${i.quantidade}x ${i.nome_produto}`;
+      if ((i.adicionais || []).length) l += ` (+ ${i.adicionais.map((a) => a.nome).join(', ')})`;
+      if (i.observacao) l += ` — ${i.observacao}`;
+      return l;
+    }).join('\n');
     const pagamento = p.metodo_pagamento === 'entrega'
       ? `💰 *COBRAR DO CLIENTE: R$ ${Number(p.total_cliente).toFixed(2)}* (Pix ou dinheiro na entrega)`
       : '✅ *JÁ PAGO NO APP* — não cobrar nada';
@@ -303,7 +331,11 @@ export default function LojistaScreen() {
               <Text style={s.verde}>✅ Seu ganho líquido: R$ {Number(p.repasse_lojista).toFixed(2)}</Text>
               <View style={s.boxItens}>
                 {p.pedido_itens?.map((i) => (
-                  <Text key={i.id} style={s.txt}>{i.quantidade}x {i.nome_produto} (R$ {Number(i.preco_unitario).toFixed(2)})</Text>
+                  <View key={i.id}>
+                    <Text style={s.txt}>{i.quantidade}x {i.nome_produto} (R$ {Number(i.preco_unitario).toFixed(2)})</Text>
+                    {(i.adicionais || []).length > 0 && <Text style={[s.txt, { marginTop: 0 }]}>   + {i.adicionais.map((a) => a.nome).join(', ')}</Text>}
+                    {i.observacao ? <Text style={[s.txt, { marginTop: 0, fontWeight: 'bold', color: '#C62828' }]}>   📝 {i.observacao}</Text> : null}
+                  </View>
                 ))}
               </View>
               <View style={s.rowGap}>
@@ -438,7 +470,25 @@ export default function LojistaScreen() {
                     <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#C62828' }]} onPress={() => supabase.from('produtos').delete().eq('id', prod.id).then(() => carregarProdutos(loja.id))}>
                       <Text style={s.txtBranco}>Excluir</Text>
                     </TouchableOpacity>
+                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#F57C00' }]} onPress={() => { setProdAdicionaisAberto(prodAdicionaisAberto === prod.id ? null : prod.id); setAddNome(''); setAddPreco(''); }}>
+                      <Text style={s.txtBranco}>Adicionais ({(adicionais[prod.id] || []).length})</Text>
+                    </TouchableOpacity>
                   </View>
+                  {prodAdicionaisAberto === prod.id && (
+                    <View style={s.boxItens}>
+                      {(adicionais[prod.id] || []).map((a) => (
+                        <View key={a.id} style={[s.rowBetween, { alignItems: 'center', marginBottom: 6 }]}>
+                          <Text style={[s.txt, { flex: 1, marginTop: 0 }]}>{a.nome} — + R$ {Number(a.preco).toFixed(2)}</Text>
+                          <TouchableOpacity onPress={() => excluirAdicional(a.id)}><Text style={{ color: '#C62828', fontWeight: 'bold' }}>Remover</Text></TouchableOpacity>
+                        </View>
+                      ))}
+                      <TextInput style={s.input} placeholder="Nome (ex.: Mais carne)" value={addNome} onChangeText={setAddNome} />
+                      <TextInput style={s.input} placeholder="Preço (ex.: 5,00)" keyboardType="decimal-pad" value={addPreco} onChangeText={setAddPreco} />
+                      <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#2E7D32' }]} onPress={() => salvarAdicional(prod.id)}>
+                        <Text style={s.txtBranco}>+ Salvar adicional</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
                 </View>
               ))}
             </>

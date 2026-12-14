@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
-  ScrollView, Alert, ActivityIndicator, Linking, Clipboard, Image,
+  ScrollView, Alert, ActivityIndicator, Linking, Clipboard, Image, Modal,
 } from 'react-native';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
@@ -31,6 +31,10 @@ export default function ClienteScreen() {
   const [lojaSelecionada, setLojaSelecionada] = useState(null);
   const [produtos, setProdutos] = useState([]);
   const [carrinho, setCarrinho] = useState([]);
+  const [adicionaisPorProduto, setAdicionaisPorProduto] = useState({}); // produto_id -> [adicionais]
+  const [modalProd, setModalProd] = useState(null);
+  const [selAdicionais, setSelAdicionais] = useState([]);
+  const [obsItem, setObsItem] = useState('');
 
   // Endereço, GPS, Cupom e Pagamento
   const [endereco, setEndereco] = useState('');
@@ -164,20 +168,45 @@ export default function ClienteScreen() {
     setMetodoPagamento(loja.mp_conectado ? 'pix_online' : 'entrega');
     const { data } = await supabase.from('produtos').select('*').eq('loja_id', loja.id).eq('disponivel', true);
     if (data) setProdutos(data);
+    const { data: adds } = await supabase.from('produto_adicionais').select('*').eq('loja_id', loja.id).eq('ativo', true).order('criado_em');
+    const mapa = {};
+    (adds || []).forEach((a) => { (mapa[a.produto_id] = mapa[a.produto_id] || []).push(a); });
+    setAdicionaisPorProduto(mapa);
   }
 
+  // Abre a telinha do produto: adicionais + observação (ex.: sem cebola)
   function adicionarAoCarrinho(prod) {
-    setCarrinho((prev) => {
-      const existe = prev.find((i) => i.id === prod.id);
-      if (existe) return prev.map((i) => (i.id === prod.id ? { ...i, qtd: i.qtd + 1 } : i));
-      return [...prev, { ...prod, qtd: 1 }];
-    });
+    setModalProd(prod);
+    setSelAdicionais([]);
+    setObsItem('');
   }
 
+  function confirmarItem() {
+    const prod = modalProd;
+    const adds = (adicionaisPorProduto[prod.id] || [])
+      .filter((a) => selAdicionais.includes(a.id))
+      .map((a) => ({ id: a.id, nome: a.nome, preco: Number(a.preco) }));
+    const obs = obsItem.trim();
+    const chave = `${prod.id}|${adds.map((a) => a.id).sort().join(',')}|${obs}`;
+    const preco = Number(prod.preco) + adds.reduce((acc, a) => acc + a.preco, 0);
+    setCarrinho((prev) => {
+      if (prev.find((i) => i.chave === chave)) return prev.map((i) => (i.chave === chave ? { ...i, qtd: i.qtd + 1 } : i));
+      return [...prev, { ...prod, chave, preco, adicionais: adds, observacao: obs, qtd: 1 }];
+    });
+    setModalProd(null);
+  }
+
+  function mudarQtdLinha(chave, delta) {
+    setCarrinho((prev) => prev.map((i) => (i.chave === chave ? { ...i, qtd: i.qtd + delta } : i)).filter((i) => i.qtd > 0));
+  }
+
+  // "-" no cartão do produto: tira 1 da última linha desse produto
   function removerDoCarrinho(prodId) {
-    setCarrinho((prev) =>
-      prev.map((i) => (i.id === prodId ? { ...i, qtd: i.qtd - 1 } : i)).filter((i) => i.qtd > 0)
-    );
+    setCarrinho((prev) => {
+      const ult = [...prev].reverse().find((i) => i.id === prodId);
+      if (!ult) return prev;
+      return prev.map((i) => (i.chave === ult.chave ? { ...i, qtd: i.qtd - 1 } : i)).filter((i) => i.qtd > 0);
+    });
   }
 
   async function capturarGpsCliente() {
@@ -315,6 +344,8 @@ export default function ClienteScreen() {
       nome_produto: i.nome,
       quantidade: i.qtd,
       preco_unitario: i.preco,
+      adicionais: i.adicionais || [],
+      observacao: i.observacao || null,
     }));
     await supabase.from('pedido_itens').insert(itensInsert);
     if (metodoPagamento !== 'entrega') {
@@ -472,7 +503,8 @@ export default function ClienteScreen() {
             ))}
 
             {produtos.map((prod) => {
-              const noCarrinho = carrinho.find((i) => i.id === prod.id);
+              const qtdNoCarrinho = carrinho.filter((i) => i.id === prod.id).reduce((acc, i) => acc + i.qtd, 0);
+              const noCarrinho = qtdNoCarrinho > 0 ? { qtd: qtdNoCarrinho } : null;
               return (
                 <View key={prod.id} style={s.card}>
                   <View style={s.rowBetween}>
@@ -503,6 +535,20 @@ export default function ClienteScreen() {
             {carrinho.length > 0 && (
               <View style={[s.card, { borderTopWidth: 4, borderTopColor: '#EA1D2C' }]}>
                 <Text style={s.titulo}>🛒 Finalizar Pedido</Text>
+                {carrinho.map((i) => (
+                  <View key={i.chave} style={[s.rowBetween, { marginTop: 8, alignItems: 'center' }]}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[s.txt, { fontWeight: 'bold', marginTop: 0 }]}>{i.qtd}x {i.nome} — R$ {(i.preco * i.qtd).toFixed(2)}</Text>
+                      {(i.adicionais || []).length > 0 && <Text style={s.txt}>+ {i.adicionais.map((a) => a.nome).join(', ')}</Text>}
+                      {i.observacao ? <Text style={s.txt}>📝 {i.observacao}</Text> : null}
+                    </View>
+                    <View style={s.rowGap}>
+                      <TouchableOpacity style={s.btnQtd} onPress={() => mudarQtdLinha(i.chave, -1)}><Text style={s.txtBranco}>-</Text></TouchableOpacity>
+                      <TouchableOpacity style={s.btnQtd} onPress={() => mudarQtdLinha(i.chave, 1)}><Text style={s.txtBranco}>+</Text></TouchableOpacity>
+                    </View>
+                  </View>
+                ))}
+                <View style={{ height: 12 }} />
 
                 <TextInput
                   style={s.input}
@@ -600,7 +646,11 @@ export default function ClienteScreen() {
                 <View style={s.resumoBox}>
                   <Text style={[s.txt, { fontWeight: 'bold', marginTop: 0 }]}>Pedido #{p.id.slice(0, 6).toUpperCase()}</Text>
                   {(p.pedido_itens || []).map((i) => (
-                    <Text key={i.id} style={s.txt}>{i.quantidade}x {i.nome_produto} — R$ {(Number(i.preco_unitario) * i.quantidade).toFixed(2)}</Text>
+                    <View key={i.id}>
+                      <Text style={s.txt}>{i.quantidade}x {i.nome_produto} — R$ {(Number(i.preco_unitario) * i.quantidade).toFixed(2)}</Text>
+                      {(i.adicionais || []).length > 0 && <Text style={[s.txt, { marginTop: 0 }]}>   + {i.adicionais.map((a) => a.nome).join(', ')}</Text>}
+                      {i.observacao ? <Text style={[s.txt, { marginTop: 0 }]}>   📝 {i.observacao}</Text> : null}
+                    </View>
                   ))}
                   <Text style={[s.txt, { marginTop: 8 }]}>Produtos: R$ {Number(p.subtotal_produtos).toFixed(2)}</Text>
                   <Text style={s.txt}>Entrega: R$ {Number(p.valor_entrega).toFixed(2)}</Text>
@@ -648,6 +698,42 @@ export default function ClienteScreen() {
           ))
         )}
       </ScrollView>
+
+      <Modal visible={!!modalProd} transparent animationType="slide" onRequestClose={() => setModalProd(null)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
+          {modalProd && (
+            <View style={{ backgroundColor: '#FFF', borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: 20, maxHeight: '85%' }}>
+              <ScrollView>
+                <Text style={s.titulo}>{modalProd.nome}</Text>
+                <Text style={s.preco}>R$ {Number(modalProd.preco).toFixed(2)}</Text>
+                {(adicionaisPorProduto[modalProd.id] || []).length > 0 && (
+                  <Text style={[s.txt, { fontWeight: 'bold', marginTop: 12 }]}>Adicionais:</Text>
+                )}
+                {(adicionaisPorProduto[modalProd.id] || []).map((a) => {
+                  const marcado = selAdicionais.includes(a.id);
+                  return (
+                    <TouchableOpacity key={a.id} style={[s.rowBetween, { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#EEE' }]}
+                      onPress={() => setSelAdicionais((p) => (marcado ? p.filter((x) => x !== a.id) : [...p, a.id]))}>
+                      <Text style={s.txtEscuro}>{marcado ? '☑️' : '⬜'} {a.nome}</Text>
+                      <Text style={s.txtEscuro}>+ R$ {Number(a.preco).toFixed(2)}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+                <Text style={[s.txt, { fontWeight: 'bold', marginTop: 12 }]}>Observação:</Text>
+                <TextInput style={s.input} placeholder="Ex.: sem cebola, ponto da carne..." value={obsItem} onChangeText={setObsItem} maxLength={140} />
+                <TouchableOpacity style={s.btnPrincipal} onPress={confirmarItem}>
+                  <Text style={s.txtBranco}>
+                    Adicionar • R$ {(Number(modalProd.preco) + (adicionaisPorProduto[modalProd.id] || []).filter((a) => selAdicionais.includes(a.id)).reduce((acc, a) => acc + Number(a.preco), 0)).toFixed(2)}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={{ padding: 12, alignItems: 'center' }} onPress={() => setModalProd(null)}>
+                  <Text style={s.txtEscuro}>Cancelar</Text>
+                </TouchableOpacity>
+              </ScrollView>
+            </View>
+          )}
+        </View>
+      </Modal>
     </View>
   );
 }
