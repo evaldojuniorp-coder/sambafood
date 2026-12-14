@@ -24,6 +24,11 @@ export default function LoginScreen() {
   const [senha, setSenha] = useState('');
   const [tipoConta, setTipoConta] = useState('cliente'); // 'cliente' ou 'lojista'
 
+  // Recuperar senha: '' (fechado), 'email' (pede o e-mail), 'codigo' (código + nova senha)
+  const [recuperar, setRecuperar] = useState('');
+  const [codigo, setCodigo] = useState('');
+  const [novaSenha, setNovaSenha] = useState('');
+
   useEffect(() => {
     verificarSessao();
   }, []);
@@ -109,6 +114,101 @@ export default function LoginScreen() {
     }
   }
 
+  async function enviarCodigo() {
+    if (!email) return Alert.alert('Atenção', 'Digite o e-mail da sua conta.');
+    setCarregando(true);
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
+    setCarregando(false);
+    if (error) return Alert.alert('Erro', 'Não foi possível enviar o código. Tente de novo em alguns minutos.');
+    setRecuperar('codigo');
+    Alert.alert('Código enviado', 'Confira seu e-mail (e a caixa de spam) e digite o código aqui.');
+  }
+
+  async function trocarSenha() {
+    if (!codigo || novaSenha.length < 6) {
+      return Alert.alert('Atenção', 'Digite o código e uma nova senha com pelo menos 6 caracteres.');
+    }
+    setCarregando(true);
+    const { data, error } = await supabase.auth.verifyOtp({
+      email: email.trim(),
+      token: codigo.trim(),
+      type: 'recovery',
+    });
+    if (error) {
+      setCarregando(false);
+      return Alert.alert('Código inválido', 'Confira o código ou peça um novo.');
+    }
+    const { error: erroSenha } = await supabase.auth.updateUser({ password: novaSenha });
+    setCarregando(false);
+    if (erroSenha) return Alert.alert('Erro', erroSenha.message);
+    setRecuperar('');
+    setCodigo('');
+    setNovaSenha('');
+    Alert.alert('Senha alterada!', 'Você já está conectado com a nova senha.');
+    redirecionarPorPerfil(data.user.id);
+  }
+
+  if (recuperar) {
+    return (
+      <ScrollView contentContainerStyle={styles.container}>
+        <View style={styles.header}>
+          <Text style={styles.logo}>🍔 SambaFood</Text>
+        </View>
+        <View style={styles.card}>
+          <Text style={styles.tituloCard}>Recuperar Senha</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Seu e-mail"
+            autoCapitalize="none"
+            keyboardType="email-address"
+            value={email}
+            onChangeText={setEmail}
+            editable={recuperar === 'email'}
+          />
+          {recuperar === 'codigo' && (
+            <>
+              <TextInput
+                style={styles.input}
+                placeholder="Código recebido no e-mail"
+                keyboardType="number-pad"
+                value={codigo}
+                onChangeText={setCodigo}
+              />
+              <TextInput
+                style={styles.input}
+                placeholder="Nova senha (mínimo 6 caracteres)"
+                secureTextEntry
+                value={novaSenha}
+                onChangeText={setNovaSenha}
+              />
+            </>
+          )}
+          <TouchableOpacity
+            style={styles.btnPrincipal}
+            onPress={recuperar === 'email' ? enviarCodigo : trocarSenha}
+            disabled={carregando}
+          >
+            {carregando ? (
+              <ActivityIndicator color="#FFF" />
+            ) : (
+              <Text style={styles.txtBtnPrincipal}>
+                {recuperar === 'email' ? 'Enviar código' : 'Salvar nova senha'}
+              </Text>
+            )}
+          </TouchableOpacity>
+          {recuperar === 'codigo' && (
+            <TouchableOpacity style={styles.btnAlternar} onPress={enviarCodigo} disabled={carregando}>
+              <Text style={styles.txtAlternar}>Não chegou? Enviar de novo</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity style={styles.btnAlternar} onPress={() => setRecuperar('')}>
+            <Text style={styles.txtAlternar}>Voltar para o login</Text>
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
+    );
+  }
+
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <View style={styles.header}>
@@ -190,6 +290,12 @@ export default function LoginScreen() {
             </Text>
           )}
         </TouchableOpacity>
+
+        {!modoCadastro && (
+          <TouchableOpacity style={styles.btnAlternar} onPress={() => setRecuperar('email')}>
+            <Text style={styles.txtAlternar}>Esqueci minha senha</Text>
+          </TouchableOpacity>
+        )}
 
         <TouchableOpacity
           style={styles.btnAlternar}
