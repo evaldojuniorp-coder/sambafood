@@ -143,14 +143,14 @@ for each row execute function public.avisar_msg_pedido();
 
 -- 5) PROTEÇÃO DOS DADOS DAS LOJAS
 --    Ninguém de fora lê mais: endereço de aviso do celular, chaves antigas
---    do Mercado Pago e o saldo da loja. O saldo continua aparecendo para o
+--    do Mercado Pago, o WhatsApp e o saldo da loja. O saldo continua aparecendo para o
 --    dono da loja e para o admin, pela função saldos_lojas().
 revoke select on public.lojas from anon, authenticated;
 grant select (id, dono_id, nome, categoria, logo_url, chave_pix, ativa, aberta,
   latitude, longitude, tipo_frete, frete_fixo_valor, frete_gratis_acima,
   frete_base_valor, frete_base_km, frete_adicional_km, raio_maximo_km,
   criado_em, mp_conectado, horario_auto, horario_abre, horario_fecha, horarios,
-  aceita_retirada, whatsapp)
+  aceita_retirada)
 on public.lojas to anon, authenticated;
 
 create or replace function public.saldos_lojas()

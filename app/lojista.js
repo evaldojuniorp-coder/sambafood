@@ -25,7 +25,6 @@ export default function LojistaScreen() {
   const [loja, setLoja] = useState(null);
 
   const [nomeLoja, setNomeLoja] = useState('');
-  const [whatsappLoja, setWhatsappLoja] = useState('');
   const [chatPedido, setChatPedido] = useState(null); // pedido com a conversa aberta
   const [categoriaLoja, setCategoriaLoja] = useState('Lanches');
   const [latLoja, setLatLoja] = useState(null);
@@ -87,7 +86,6 @@ export default function LojistaScreen() {
       data = { ...data, saldo_carteira: meu ? meu.saldo_carteira : 0 };
       setLoja(data);
       setNomeLoja(data.nome);
-      setWhatsappLoja(data.whatsapp || '');
       setCategoriaLoja(data.categoria || 'Lanches');
       setLatLoja(data.latitude);
       setLngLoja(data.longitude);
@@ -229,7 +227,6 @@ export default function LojistaScreen() {
     }
     const dados = {
       dono_id: userId, nome: nomeLoja.trim(), categoria: categoriaLoja.trim(),
-      whatsapp: whatsappLoja.trim() || null,
       latitude: latLoja, longitude: lngLoja, aberta,
       horario_auto: horarioAuto, horarios, aceita_retirada: aceitaRetirada,
       tipo_frete: tipoFrete,
@@ -656,8 +653,6 @@ export default function LojistaScreen() {
                 </View>
               )}
               <TextInput style={s.input} placeholder="Nome do Estabelecimento" value={nomeLoja} onChangeText={setNomeLoja} />
-              <TextInput style={s.input} placeholder="WhatsApp da loja (ex.: 21 99999-9999)" keyboardType="phone-pad" value={whatsappLoja} onChangeText={setWhatsappLoja} />
-              <Text style={[s.txt, { marginTop: 0, marginBottom: 8 }]}>O cliente vê esse número para falar com a loja.</Text>
               <TextInput style={s.input} placeholder="Categoria (Lanches, Pizzaria, Açaí...)" value={categoriaLoja} onChangeText={setCategoriaLoja} />
               <TouchableOpacity style={s.btnGps} onPress={capturarGpsLoja}>
                 <Text style={s.txtBranco}>{latLoja ? '📍 GPS Salvo (Atualizar)' : '📍 Marcar GPS da Loja'}</Text>
