@@ -371,9 +371,7 @@ export default function ClienteScreen() {
       }
     }
 
-    if (cupomAplicado) {
-      await supabase.rpc('consumir_cupom', { p_codigo: cupomAplicado.codigo, p_valor: resumo.descontoCupom });
-    }
+    // O cupom é gasto no banco só quando o pedido vai pra loja (Pix/cartão: após aprovado).
 
     if (metodoPagamento === 'entrega') {
       avisar('Pedido enviado!', 'Acompanhe o preparo e a entrega na aba "Meus Pedidos".');
