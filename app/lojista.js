@@ -317,12 +317,14 @@ export default function LojistaScreen() {
           <>
             {loja && (
               <View style={[s.card, { borderLeftWidth: 5, borderLeftColor: Number(loja.saldo_carteira) < 0 ? '#C62828' : '#2E7D32' }]}>
-                <Text style={s.titulo}>💰 Comissões de Vendas na Entrega</Text>
-                <Text style={s.saldo}>R$ {Math.abs(Math.min(Number(loja.saldo_carteira) || 0, 0)).toFixed(2)}</Text>
+                <Text style={s.titulo}>💰 Acerto com o SambaFood</Text>
+                <Text style={s.saldo}>R$ {Math.abs(Number(loja.saldo_carteira) || 0).toFixed(2)}</Text>
                 <Text style={s.txt}>
                   {Number(loja.saldo_carteira) < 0
-                    ? 'Comissão do SambaFood sobre pedidos pagos na entrega, a acertar.'
-                    : 'Nenhuma comissão pendente.'}
+                    ? 'Você deve ao SambaFood a comissão dos pedidos pagos na entrega.'
+                    : Number(loja.saldo_carteira) > 0
+                    ? 'O SambaFood te deve esse valor, dos cupons de desconto que passaram da comissão.'
+                    : 'Tudo acertado.'}
                 </Text>
                 <Text style={[s.txt, { marginTop: 6 }]}>
                   Vendas pagas pelo app (Pix ou cartão) caem direto na sua conta Mercado Pago, com a comissão do SambaFood já descontada automaticamente.

@@ -84,6 +84,11 @@ language plpgsql security definer set search_path = public as $$
 begin
   if new.status = 'entregue' and old.status <> 'entregue' and new.metodo_pagamento = 'entrega' then
     update lojas set saldo_carteira = saldo_carteira - new.comissao_app where id = new.loja_id;
+  elsif new.status = 'entregue' and old.status <> 'entregue' and new.metodo_pagamento in ('pix_online','cartao_online')
+        and coalesce(new.desconto_cupom,0) > new.comissao_app + coalesce(new.taxa_conveniencia,0) then
+    -- Cupom maior que a comissão: o split não cobre, o app deve a diferença ao lojista
+    update lojas set saldo_carteira = saldo_carteira
+      + (new.desconto_cupom - new.comissao_app - coalesce(new.taxa_conveniencia,0)) where id = new.loja_id;
   end if;
   return new;
 end $$;
