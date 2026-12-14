@@ -9,10 +9,9 @@ import * as ImageManipulator from 'expo-image-manipulator';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { avisar, confirmar } from '../lib/avisar';
-import ChatReclamacao from '../components/ChatReclamacao';
 import { registrarAvisosLoja, desligarAvisosLoja } from '../lib/notificacoes';
 import ChatPedido from '../components/ChatPedido';
-import { abrirWhatsApp } from '../lib/contato';
+import { abrirWhatsApp, EMAIL_SUPORTE } from '../lib/contato';
 import { COLUNAS_LOJA, LINK_ENTREGADOR } from '../lib/lojas';
 
 const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -65,9 +64,9 @@ export default function LojistaScreen() {
   const [cupMinimo, setCupMinimo] = useState('');
   const [cupVerba, setCupVerba] = useState('');
 
-  // Reclamações
-  const [reclamacoes, setReclamacoes] = useState([]);
-  const [reclamacaoAberta, setReclamacaoAberta] = useState(null);
+  // Contato: conversas com os clientes (pelo pedido)
+  const [conversas, setConversas] = useState([]);
+  const [conversaAberta, setConversaAberta] = useState(null);
 
   useEffect(() => { iniciar(); }, []);
 
@@ -106,7 +105,7 @@ export default function LojistaScreen() {
       carregarProdutos(data.id);
       carregarPedidos(data.id);
       carregarCupons(data.id);
-      carregarReclamacoes(data.id);
+      carregarConversas(data.id);
       escutarPedidos(data.id, uid);
       registrarAvisosLoja();
     } else {
@@ -121,13 +120,10 @@ export default function LojistaScreen() {
       () => { carregarPedidos(lojaId); carregarLoja(uid); }
     ).on(
       'postgres_changes',
-      { event: '*', schema: 'public', table: 'reclamacoes', filter: `loja_id=eq.${lojaId}` },
-      () => carregarReclamacoes(lojaId)
-    ).on(
-      'postgres_changes',
       { event: 'INSERT', schema: 'public', table: 'mensagens_pedido' },
       (ev) => {
         const quem = ev.new?.autor_tipo;
+        carregarConversas(lojaId);
         if (quem && quem !== 'loja') avisar(quem === 'entregador' ? '💬 Mensagem do motoboy' : '💬 Mensagem do cliente', ev.new.texto || '');
       }
     ).subscribe();
@@ -166,9 +162,23 @@ export default function LojistaScreen() {
     carregarCupons(loja.id);
   }
 
-  async function carregarReclamacoes(lojaId) {
-    const { data } = await supabase.from('reclamacoes').select('*, perfis(nome)').eq('loja_id', lojaId).order('atualizado_em', { ascending: false });
-    if (data) setReclamacoes(data);
+  // Últimos pedidos com a última mensagem de cada um (conversas primeiro)
+  async function carregarConversas(lojaId) {
+    const { data } = await supabase
+      .from('pedidos')
+      .select('id, status, criado_em, perfis(nome), mensagens_pedido(autor_tipo, texto, criado_em)')
+      .eq('loja_id', lojaId)
+      .neq('status', 'aguardando_pagamento')
+      .order('criado_em', { ascending: false })
+      .limit(60);
+    if (!data) return;
+    const lista = data.map((p) => {
+      const msgs = (p.mensagens_pedido || []).slice().sort((a, b) => new Date(a.criado_em) - new Date(b.criado_em));
+      const ultima = msgs[msgs.length - 1] || null;
+      return { ...p, ultima, responder: !!ultima && ultima.autor_tipo !== 'loja', quando: ultima ? ultima.criado_em : p.criado_em };
+    });
+    lista.sort((a, b) => Number(!!b.ultima) - Number(!!a.ultima) || new Date(b.quando) - new Date(a.quando));
+    setConversas(lista);
   }
 
   async function carregarProdutos(lojaId) {
@@ -355,10 +365,10 @@ export default function LojistaScreen() {
   return (
     <View style={s.container}>
       <View style={s.tabs}>
-        {['pedidos', 'cardapio', 'cupons', 'reclamacoes', 'config'].map((t) => (
-          <TouchableOpacity key={t} style={[s.tab, aba === t && s.tabAtiva]} onPress={() => { setAba(t); setReclamacaoAberta(null); setChatPedido(null); }}>
+        {['pedidos', 'cardapio', 'cupons', 'contato', 'config'].map((t) => (
+          <TouchableOpacity key={t} style={[s.tab, aba === t && s.tabAtiva]} onPress={() => { setAba(t); setConversaAberta(null); setChatPedido(null); if (t === 'contato' && loja) carregarConversas(loja.id); }}>
             <Text style={[s.tabTxt, aba === t && s.tabTxtAtiva]}>
-              {{ pedidos: 'Pedidos', cardapio: 'Cardápio', cupons: 'Cupons', reclamacoes: `Reclamações${reclamacoes.filter((r) => r.status !== 'resolvida').length ? ` (${reclamacoes.filter((r) => r.status !== 'resolvida').length})` : ''}`, config: 'Loja' }[t]}
+              {{ pedidos: 'Pedidos', cardapio: 'Cardápio', cupons: 'Cupons', contato: `Contato${conversas.filter((c) => c.responder).length ? ` (${conversas.filter((c) => c.responder).length})` : ''}`, config: 'Loja' }[t]}
             </Text>
           </TouchableOpacity>
         ))}
@@ -471,23 +481,37 @@ export default function LojistaScreen() {
           )
         )}
 
-        {aba === 'reclamacoes' && reclamacaoAberta && (
-          <ChatReclamacao reclamacaoId={reclamacaoAberta} quem="loja" onVoltar={() => { setReclamacaoAberta(null); carregarReclamacoes(loja.id); }} />
+        {aba === 'contato' && conversaAberta && (
+          <ChatPedido
+            pedidoId={conversaAberta.id}
+            quem="loja"
+            titulo={`Conversa com ${conversaAberta.perfis?.nome || 'o cliente'} • Pedido #${conversaAberta.id.slice(0, 6).toUpperCase()}`}
+            onVoltar={() => { setConversaAberta(null); carregarConversas(loja.id); }}
+            fechado={conversaAberta.status === 'cancelado'}
+          />
         )}
-        {aba === 'reclamacoes' && !reclamacaoAberta && (
-          !loja ? <Text style={s.aviso}>Cadastre sua loja primeiro.</Text> :
-          reclamacoes.length === 0 ? <Text style={s.aviso}>Nenhuma reclamação. 👏</Text> :
-          reclamacoes.map((r) => (
-            <TouchableOpacity key={r.id} style={s.card} onPress={() => setReclamacaoAberta(r.id)}>
-              <View style={s.rowBetween}>
-                <Text style={s.titulo}>Pedido #{r.pedido_id.slice(0, 6).toUpperCase()}</Text>
-                <Text style={[s.badge, r.status === 'resolvida' && { backgroundColor: '#E8F5E9', color: '#2E7D32' }]}>
-                  {r.status === 'resolvida' ? 'RESOLVIDA' : r.status === 'com_admin' ? 'COM O SUPORTE' : 'RESPONDER'}
-                </Text>
-              </View>
-              <Text style={s.txt}>👤 {r.perfis?.nome || 'Cliente'} • toque para abrir a conversa</Text>
-            </TouchableOpacity>
-          ))
+        {aba === 'contato' && !conversaAberta && (
+          !loja ? <Text style={s.aviso}>Cadastre sua loja primeiro.</Text> : (
+            <>
+              <Text style={s.txt}>Converse com seus clientes pelo app. Toque em um pedido para abrir a conversa.</Text>
+              {conversas.length === 0 ? <Text style={s.aviso}>Nenhum pedido ainda.</Text> :
+                conversas.map((c) => (
+                  <TouchableOpacity key={c.id} style={s.card} onPress={() => setConversaAberta(c)}>
+                    <View style={s.rowBetween}>
+                      <Text style={s.titulo}>👤 {c.perfis?.nome || 'Cliente'}</Text>
+                      {c.responder ? <Text style={s.badge}>RESPONDER</Text> : null}
+                    </View>
+                    <Text style={s.txt}>Pedido #{c.id.slice(0, 6).toUpperCase()} • {new Date(c.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</Text>
+                    <Text style={s.txt} numberOfLines={2}>
+                      {c.ultima
+                        ? `${c.ultima.autor_tipo === 'loja' ? 'Você' : c.ultima.autor_tipo === 'entregador' ? 'Motoboy' : 'Cliente'}: ${c.ultima.texto}`
+                        : 'Sem mensagens. Toque para falar com o cliente.'}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              <Text style={[s.txt, { marginTop: 12, textAlign: 'center' }]}>Outro assunto? Fale com o administrador do app: {EMAIL_SUPORTE}</Text>
+            </>
+          )
         )}
 
         {aba === 'cardapio' && (
