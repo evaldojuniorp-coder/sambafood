@@ -22,7 +22,7 @@ Deno.serve(async (req) => {
     const { pedidoId } = await req.json();
     const { data: pedido } = await admin
       .from('pedidos')
-      .select('id, cliente_id, loja_id, status, metodo_pagamento, total_cliente, comissao_app, taxa_conveniencia, lojas(nome)')
+      .select('id, cliente_id, loja_id, status, metodo_pagamento, total_cliente, comissao_app, taxa_conveniencia, desconto_cupom, lojas(nome)')
       .eq('id', pedidoId).single();
     if (!pedido || pedido.cliente_id !== user.id) return json({ erro: 'Pedido não encontrado' }, 404);
     if (pedido.status !== 'aguardando_pagamento') return json({ erro: 'Pedido não está aguardando pagamento' }, 400);
@@ -32,7 +32,9 @@ Deno.serve(async (req) => {
 
     const total = Number(pedido.total_cliente);
     // Sua parte: comissão + taxa de conveniência do cartão
-    const taxaApp = Number((Number(pedido.comissao_app) + Number(pedido.taxa_conveniencia || 0)).toFixed(2));
+    // O cupom é bancado pelo app: sai da comissão, e o lojista recebe o valor cheio.
+    // Se o cupom for maior que a comissão, a taxa fica 0 (o MP não deixa taxa negativa).
+    const taxaApp = Math.max(0, Number((Number(pedido.comissao_app) + Number(pedido.taxa_conveniencia || 0) - Number(pedido.desconto_cupom || 0)).toFixed(2)));
     const notificacao = `${URL_SB}/functions/v1/mp-webhook?pedido=${pedido.id}`;
     const nomeLoja = (pedido as any).lojas?.nome || 'SambaFood';
     const headers = {
