@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SambaFood · Entregador</title>
+<style>
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;background:#F5F5F5;color:#222}
+  .box{max-width:520px;margin:0 auto;padding:20px}
+  h1{color:#EA1D2C;font-size:22px;margin:8px 0 4px}
+  p{color:#555;line-height:1.5}
+  .btn{display:block;width:100%;box-sizing:border-box;border:0;border-radius:12px;padding:16px;margin:12px 0;font-size:16px;font-weight:bold;color:#fff;text-align:center;text-decoration:none;cursor:pointer}
+  .verde{background:#2E7D32}.vermelho{background:#C62828}.azul{background:#1E88E5}.laranja{background:#F57C00}.cinza{background:#777}
+  .card{background:#fff;border-radius:12px;padding:14px;margin-top:12px}
+  #msgs{max-height:300px;overflow-y:auto}
+  .m{padding:8px 10px;border-radius:10px;margin:6px 0;max-width:85%}
+  .eu{background:#FFE0B2;margin-left:auto}.outro{background:#EEE}
+  .m small{display:block;color:#777;font-size:11px}
+  .linha{display:flex;gap:8px}
+  .linha input{flex:1;padding:12px;border:1px solid #ccc;border-radius:10px;font-size:15px}
+  .linha button{margin:0;width:auto;padding:12px 16px}
+  #status{font-weight:bold}
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>🛵 SambaFood · Entregador</h1>
+  <div id="semToken" style="display:none"><p>Link incompleto. Peça para a loja mandar o link de novo.</p></div>
+
+  <div id="tudo" style="display:none">
+    <a id="abrirApp" class="btn cinza" href="#">Abrir no app SambaFood</a>
+    <p style="font-size:14px">Não tem o app? Sem problema: use tudo por aqui mesmo. Deixe esta tela aberta durante a entrega.</p>
+
+    <div class="card">
+      <p id="status">Toque abaixo para começar a entrega.</p>
+      <button id="btnGps" class="btn verde">Iniciar entrega ao vivo</button>
+      <button id="btnEntreguei" class="btn azul">✅ Entreguei o pedido</button>
+    </div>
+
+    <div class="card">
+      <strong>💬 Mensagem para o cliente</strong>
+      <div id="msgs"><p style="font-size:14px">Nenhuma mensagem ainda.</p></div>
+      <div class="linha">
+        <input id="texto" maxlength="1000" placeholder="Ex.: Cheguei no portão">
+        <button id="btnEnviar" class="btn laranja">Enviar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var URL_SB = 'https://jpitwlosmrvkgdlveawt.supabase.co';
+  var CHAVE = 'sb_publishable_o8dLqwOY3-58tFZrJJC3Yg_NeYbm0xs';
+  var token = new URLSearchParams(location.search).get('token') || '';
+  if (!/^[0-9a-fA-F-]{36}$/.test(token)) { document.getElementById('semToken').style.display = 'block'; return; }
+  document.getElementById('tudo').style.display = 'block';
+
+  // Abre o app no Android (se estiver instalado)
+  var appLink = 'sambafood://entregador?token=' + token;
+  if (/android/i.test(navigator.userAgent)) {
+    appLink = 'intent://entregador?token=' + token + '#Intent;scheme=sambafood;package=com.sambafood.app;end';
+  }
+  document.getElementById('abrirApp').href = appLink;
+
+  function rpc(nome, corpo) {
+    return fetch(URL_SB + '/rest/v1/rpc/' + nome, {
+      method: 'POST',
+      headers: { 'apikey': CHAVE, 'Content-Type': 'application/json' },
+      body: JSON.stringify(corpo)
+    }).then(function (r) { return r.ok ? r.json().catch(function () { return null; }) : Promise.reject(r); });
+  }
+
+  // GPS ao vivo
+  var watchId = null, entregue = false;
+  var btnGps = document.getElementById('btnGps'), status = document.getElementById('status');
+  btnGps.onclick = function () {
+    if (watchId !== null) {
+      navigator.geolocation.clearWatch(watchId); watchId = null;
+      btnGps.textContent = 'Iniciar entrega ao vivo'; btnGps.className = 'btn verde';
+      status.textContent = 'Transmissão pausada.';
+      return;
+    }
+    if (!navigator.geolocation) { alert('Este celular não liberou o GPS para o navegador.'); return; }
+    var ultimo = 0;
+    watchId = navigator.geolocation.watchPosition(function (pos) {
+      var agora = Date.now();
+      if (agora - ultimo < 5000) return;
+      ultimo = agora;
+      rpc('atualizar_gps_entregador', { p_token: token, p_lat: pos.coords.latitude, p_lng: pos.coords.longitude }).catch(function () {});
+      status.textContent = 'Transmitindo sua localização para o cliente...';
+    }, function () {
+      alert('Permita o acesso à localização para o cliente acompanhar a entrega.');
+    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+    btnGps.textContent = 'Encerrar transmissão'; btnGps.className = 'btn vermelho';
+    status.textContent = 'Ligando o GPS...';
+  };
+
+  // Confirmar entrega
+  var btnEnt = document.getElementById('btnEntreguei');
+  btnEnt.onclick = function () {
+    if (!confirm('Entregou o pedido?\n\nSó confirme depois de entregar na mão do cliente.')) return;
+    rpc('entregador_confirmar_entrega', { p_token: token }).then(function (ok) {
+      if (!ok) { alert('Não foi possível confirmar. O pedido pode já estar finalizado.'); return; }
+      entregue = true;
+      if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+      btnGps.style.display = 'none';
+      btnEnt.outerHTML = '<p style="color:#2E7D32;font-weight:bold">✅ Pedido entregue. Obrigado!</p>';
+      status.textContent = 'Entrega concluída.';
+    }).catch(function () { alert('Sem conexão. Tente de novo.'); });
+  };
+
+  // Conversa com o cliente
+  var caixa = document.getElementById('msgs'), campo = document.getElementById('texto');
+  var nomes = { cliente: 'Cliente', loja: 'Loja', entregador: 'Você' };
+  function esc(t) { var d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+  function carregar() {
+    rpc('entregador_mensagens', { p_token: token }).then(function (lista) {
+      if (!lista || !lista.length) return;
+      var noFim = caixa.scrollTop + caixa.clientHeight >= caixa.scrollHeight - 20;
+      caixa.innerHTML = lista.map(function (m) {
+        var hora = new Date(m.criado_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+        return '<div class="m ' + (m.autor_tipo === 'entregador' ? 'eu' : 'outro') + '"><small>' +
+          (nomes[m.autor_tipo] || '') + ' · ' + hora + '</small>' + esc(m.texto) + '</div>';
+      }).join('');
+      if (noFim) caixa.scrollTop = caixa.scrollHeight;
+    }).catch(function () {});
+  }
+  document.getElementById('btnEnviar').onclick = function () {
+    var t = campo.value.trim(); if (!t) return;
+    rpc('entregador_enviar_mensagem', { p_token: token, p_texto: t }).then(function (ok) {
+      if (!ok) { alert('Não deu para enviar. A entrega pode já ter terminado.'); return; }
+      campo.value = ''; carregar(); setTimeout(function () { caixa.scrollTop = caixa.scrollHeight; }, 300);
+    }).catch(function () { alert('Sem conexão. Tente de novo.'); });
+  };
+  campo.addEventListener('keydown', function (e) { if (e.key === 'Enter') document.getElementById('btnEnviar').click(); });
+  carregar(); setInterval(carregar, 5000);
+})();
+</script>
+</body>
+</html>
