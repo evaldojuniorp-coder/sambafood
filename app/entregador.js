@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-nati
 import * as Location from 'expo-location';
 import { useLocalSearchParams } from 'expo-router';
 import { supabase } from '../lib/supabase';
-import { avisar } from '../lib/avisar';
+import { avisar, confirmar } from '../lib/avisar';
 import ChatPedido from '../components/ChatPedido';
 
 export default function EntregadorScreen() {
@@ -13,9 +13,7 @@ export default function EntregadorScreen() {
   const [chatAberto, setChatAberto] = useState(false);
 
   async function confirmarEntrega() {
-    const ok = typeof window !== 'undefined' && window.confirm
-      ? window.confirm('Confirmar que entregou o pedido ao cliente?')
-      : true;
+    const ok = await confirmar('Entregou o pedido?', 'Só confirme depois de entregar na mão do cliente.', 'Sim, entreguei');
     if (!ok) return;
     const { data, error } = await supabase.rpc('entregador_confirmar_entrega', { p_token: String(token) });
     if (error || !data) return avisar('Ops', 'Não foi possível confirmar. O pedido pode já estar finalizado.');

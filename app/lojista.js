@@ -13,6 +13,7 @@ import ChatReclamacao from '../components/ChatReclamacao';
 import { registrarAvisosLoja, desligarAvisosLoja } from '../lib/notificacoes';
 import ChatPedido from '../components/ChatPedido';
 import { abrirWhatsApp } from '../lib/contato';
+import { COLUNAS_LOJA, LINK_ENTREGADOR } from '../lib/lojas';
 
 const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const HORARIOS_PADRAO = Object.fromEntries(DIAS.map((_, i) => [String(i), { abre: '18:00', fecha: '23:00', fechado: false }]));
@@ -79,8 +80,12 @@ export default function LojistaScreen() {
   }
 
   async function carregarLoja(uid) {
-    const { data } = await supabase.from('lojas').select('*').eq('dono_id', uid).single();
+    const { data: dados } = await supabase.from('lojas').select(COLUNAS_LOJA).eq('dono_id', uid).single();
+    let data = dados;
     if (data) {
+      const { data: saldos } = await supabase.rpc('saldos_lojas');
+      const meu = (saldos || []).find((x) => x.id === data.id);
+      data = { ...data, saldo_carteira: meu ? meu.saldo_carteira : 0 };
       setLoja(data);
       setNomeLoja(data.nome);
       setWhatsappLoja(data.whatsapp || '');
@@ -303,7 +308,7 @@ export default function LojistaScreen() {
   function enviarParaMotoboy(p) {
     const destino = p.cliente_lat ? `${p.cliente_lat},${p.cliente_lng}` : encodeURIComponent(p.endereco_entrega || '');
     const rota = `https://www.google.com/maps/dir/?api=1&destination=${destino}`;
-    const rastreio = `sambafood://entregador?token=${p.token_entregador}`;
+    const rastreio = `${LINK_ENTREGADOR}?token=${p.token_entregador}`;
     const itens = (p.pedido_itens || []).map((i) => {
       let l = `• ${i.quantidade}x ${i.nome_produto}`;
       if ((i.adicionais || []).length) l += ` (+ ${i.adicionais.map((a) => a.nome).join(', ')})`;
@@ -328,7 +333,7 @@ export default function LojistaScreen() {
       pagamento,
       '',
       'Na entrega, confirme o nome do cliente e o número do pedido.',
-      `📡 Rastreio ao vivo e mensagens para o cliente (app SambaFood): ${rastreio}`,
+      `📡 Rastreio ao vivo e mensagens para o cliente: ${rastreio}`,
       'Não achou o endereço? Abra o link acima e toque em "Mensagem para o cliente".',
     ].filter((l) => l !== null).join('\n');
     Linking.openURL(`https://wa.me/?text=${encodeURIComponent(msg)}`);
