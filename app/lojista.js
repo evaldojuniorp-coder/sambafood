@@ -318,17 +318,26 @@ export default function LojistaScreen() {
           <>
             {loja && (
               <View style={[s.card, { borderLeftWidth: 5, borderLeftColor: Number(loja.saldo_carteira) < 0 ? '#C62828' : '#2E7D32' }]}>
-                <Text style={s.titulo}>💰 Acerto com o SambaFood</Text>
+                <Text style={s.titulo}>
+                  {Number(loja.saldo_carteira) < 0
+                    ? '💰 A pagar ao SambaFood'
+                    : Number(loja.saldo_carteira) > 0
+                    ? '💰 A receber do SambaFood'
+                    : '💰 Acerto com o SambaFood'}
+                </Text>
                 <Text style={s.saldo}>R$ {Math.abs(Number(loja.saldo_carteira) || 0).toFixed(2)}</Text>
                 <Text style={s.txt}>
                   {Number(loja.saldo_carteira) < 0
-                    ? 'Você deve ao SambaFood a comissão dos pedidos pagos na entrega.'
+                    ? 'Comissão de 5% dos pedidos pagos na entrega.'
                     : Number(loja.saldo_carteira) > 0
-                    ? 'O SambaFood te deve esse valor, dos cupons de desconto que passaram da comissão.'
+                    ? 'Cupons de desconto que passaram da parte do SambaFood.'
                     : 'Tudo acertado.'}
                 </Text>
                 <Text style={[s.txt, { marginTop: 6 }]}>
-                  Vendas pagas pelo app (Pix ou cartão) caem direto na sua conta Mercado Pago, com a comissão do SambaFood já descontada automaticamente.
+                  O acerto é por Pix no fim do dia e já desconta uma coisa da outra: paga-se só a diferença.
+                </Text>
+                <Text style={[s.txt, { marginTop: 6 }]}>
+                  Vendas pagas pelo app (Pix ou cartão) caem na hora na sua conta Mercado Pago.
                 </Text>
               </View>
             )}
