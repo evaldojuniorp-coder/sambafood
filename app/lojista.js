@@ -28,6 +28,7 @@ export default function LojistaScreen() {
   const [lngLoja, setLngLoja] = useState(null);
   const [aberta, setAberta] = useState(true);
   const [horarioAuto, setHorarioAuto] = useState(false);
+  const [aceitaRetirada, setAceitaRetirada] = useState(false);
   const [horarios, setHorarios] = useState(HORARIOS_PADRAO);
 
   const [tipoFrete, setTipoFrete] = useState('fixo');
@@ -83,6 +84,7 @@ export default function LojistaScreen() {
       setLngLoja(data.longitude);
       setAberta(data.aberta);
       setHorarioAuto(!!data.horario_auto);
+      setAceitaRetirada(!!data.aceita_retirada);
       setHorarios(data.horarios || Object.fromEntries(DIAS.map((_, i) => [String(i), { abre: data.horario_abre || '18:00', fecha: data.horario_fecha || '23:00', fechado: false }])));
       setTipoFrete(data.tipo_frete || 'fixo');
       setFreteFixoValor(String(data.frete_fixo_valor ?? '5.00'));
@@ -200,7 +202,7 @@ export default function LojistaScreen() {
     const dados = {
       dono_id: userId, nome: nomeLoja.trim(), categoria: categoriaLoja.trim(),
       latitude: latLoja, longitude: lngLoja, aberta,
-      horario_auto: horarioAuto, horarios,
+      horario_auto: horarioAuto, horarios, aceita_retirada: aceitaRetirada,
       tipo_frete: tipoFrete,
       frete_fixo_valor: parseFloat(freteFixoValor.replace(',', '.')) || 0,
       frete_gratis_acima: freteGratisAcima ? parseFloat(freteGratisAcima.replace(',', '.')) : null,
@@ -353,8 +355,10 @@ export default function LojistaScreen() {
                 <Text style={s.badge}>{p.status.toUpperCase()}</Text>
               </View>
               <Text style={s.txt}>👤 {p.perfis?.nome} ({p.perfis?.telefone})</Text>
-              <Text style={s.txt}>📍 {p.endereco_entrega}</Text>
-              <Text style={s.txt}>💳 {p.metodo_pagamento === 'entrega' ? 'Na Entrega' : 'Pago Online'} | Total: R$ {Number(p.total_cliente).toFixed(2)}</Text>
+              {p.tipo_entrega === 'retirada'
+                ? <Text style={[s.txt, { fontWeight: 'bold', color: '#1E88E5' }]}>🏃 CLIENTE VEM BUSCAR NA LOJA</Text>
+                : <Text style={s.txt}>📍 {p.endereco_entrega}</Text>}
+              <Text style={s.txt}>💳 {p.metodo_pagamento === 'entrega' ? (p.tipo_entrega === 'retirada' ? 'Paga na Retirada' : 'Na Entrega') : 'Pago Online'} | Total: R$ {Number(p.total_cliente).toFixed(2)}</Text>
               <Text style={s.verde}>✅ Seu ganho líquido: R$ {Number(p.repasse_lojista).toFixed(2)}</Text>
               {p.nota ? <Text style={s.txt}>Nota do cliente: {'⭐'.repeat(p.nota)}{p.comentario_nota ? ` — "${p.comentario_nota}"` : ''}</Text> : null}
               <View style={s.boxItens}>
@@ -374,14 +378,16 @@ export default function LojistaScreen() {
                 )}
                 {p.status === 'preparo' && (
                   <TouchableOpacity style={s.btnAcao} onPress={() => supabase.from('pedidos').update({ status: 'saiu_entrega' }).eq('id', p.id).then(() => carregarPedidos(loja.id))}>
-                    <Text style={s.txtBranco}>Saiu p/ Entrega</Text>
+                    <Text style={s.txtBranco}>{p.tipo_entrega === 'retirada' ? 'Pronto p/ Retirar' : 'Saiu p/ Entrega'}</Text>
                   </TouchableOpacity>
                 )}
                 {p.status === 'saiu_entrega' && (
                   <>
-                    <TouchableOpacity style={[s.btnAcao, { backgroundColor: '#25D366' }]} onPress={() => enviarParaMotoboy(p)}>
-                      <Text style={s.txtBranco}>📲 Motoboy</Text>
-                    </TouchableOpacity>
+                    {p.tipo_entrega !== 'retirada' && (
+                      <TouchableOpacity style={[s.btnAcao, { backgroundColor: '#25D366' }]} onPress={() => enviarParaMotoboy(p)}>
+                        <Text style={s.txtBranco}>📲 Motoboy</Text>
+                      </TouchableOpacity>
+                    )}
                     <TouchableOpacity style={[s.btnAcao, { backgroundColor: '#1E88E5' }]} onPress={() => supabase.from('pedidos').update({ status: 'entregue' }).eq('id', p.id).then(() => { carregarPedidos(loja.id); carregarLoja(userId); })}>
                       <Text style={s.txtBranco}>Concluir</Text>
                     </TouchableOpacity>
@@ -553,6 +559,10 @@ export default function LojistaScreen() {
 
             <View style={s.card}>
               <Text style={s.titulo}>🏪 Dados da Loja</Text>
+              <View style={s.rowBetween}>
+                <Text style={s.txt}>Cliente pode buscar no local (retirada):</Text>
+                <Switch value={aceitaRetirada} onValueChange={setAceitaRetirada} />
+              </View>
               <View style={s.rowBetween}>
                 <Text style={s.txt}>Abrir e fechar sozinha pelo horário:</Text>
                 <Switch value={horarioAuto} onValueChange={setHorarioAuto} />

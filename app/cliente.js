@@ -19,6 +19,14 @@ const STATUS_LABEL = {
   cancelado: 'Cancelado',
 };
 
+function rotuloStatus(status, tipo) {
+  if (tipo === 'retirada') {
+    if (status === 'saiu_entrega') return 'Pronto p/ retirar';
+    if (status === 'entregue') return 'Retirado';
+  }
+  return STATUS_LABEL[status] || status;
+}
+
 export default function ClienteScreen() {
   const router = useRouter();
   const [aba, setAba] = useState('lojas'); // 'lojas' | 'pedidos'
@@ -38,6 +46,7 @@ export default function ClienteScreen() {
 
   // Endereço, GPS, Cupom e Pagamento
   const [endereco, setEndereco] = useState('');
+  const [tipoEntrega, setTipoEntrega] = useState('entrega'); // 'entrega' | 'retirada'
   const [latCliente, setLatCliente] = useState(null);
   const [lngCliente, setLngCliente] = useState(null);
   const [metodoPagamento, setMetodoPagamento] = useState('pix_online'); // 'pix_online' | 'cartao_online' | 'entrega'
@@ -281,10 +290,11 @@ export default function ClienteScreen() {
     if (metodoPagamento !== 'entrega' && !lojaSelecionada.mp_conectado) {
       return avisar('Pagamento online indisponível', 'Esta loja ainda só aceita pagamento na entrega.');
     }
-    if (!endereco.trim()) {
+    const retirada = tipoEntrega === 'retirada' && !!lojaSelecionada.aceita_retirada;
+    if (!retirada && !endereco.trim()) {
       return avisar('Falta o endereço', 'Digite o endereço de entrega (rua, número e bairro).');
     }
-    if (!latCliente) {
+    if (!retirada && !latCliente) {
       return avisar('Falta marcar a localização', 'Toque em "Marcar Minha Localização GPS" para o entregador achar você.');
     }
     if (cupomAplicado) {
@@ -296,8 +306,8 @@ export default function ClienteScreen() {
     }
 
     const subtotal = carrinho.reduce((acc, i) => acc + Number(i.preco) * i.qtd, 0);
-    const distKm = calcularDistanciaKm(lojaSelecionada.latitude, lojaSelecionada.longitude, latCliente, lngCliente);
-    const freteInfo = calcularFreteLoja(lojaSelecionada, subtotal, distKm);
+    const distKm = retirada ? 0 : calcularDistanciaKm(lojaSelecionada.latitude, lojaSelecionada.longitude, latCliente, lngCliente);
+    const freteInfo = retirada ? { valor: 0, dentroDoRaio: true } : calcularFreteLoja(lojaSelecionada, subtotal, distKm);
 
     if (!freteInfo.dentroDoRaio) {
       return avisar('Fora da área', `Você está a ${distKm} km e esta loja entrega até ${lojaSelecionada.raio_maximo_km} km.`);
@@ -334,15 +344,17 @@ export default function ClienteScreen() {
         total_cliente: resumo.totalCliente,
         comissao_app: resumo.comissaoApp,
         repasse_lojista: resumo.repasseLojista,
-        endereco_entrega: endereco.trim(),
-        cliente_lat: latCliente,
-        cliente_lng: lngCliente,
+        tipo_entrega: retirada ? 'retirada' : 'entrega',
+        endereco_entrega: retirada ? 'Retirada no local' : endereco.trim(),
+        cliente_lat: retirada ? null : latCliente,
+        cliente_lng: retirada ? null : lngCliente,
       })
       .select()
       .single();
 
     if (error) {
       const m = (error.message || '').toLowerCase();
+      if (m.includes('retirada')) return avisar('Retirada indisponível', 'Esta loja não aceita mais retirada no local. Escolha entrega.');
       if (m.includes('cupom')) { setCupomAplicado(null); return avisar('Problema com o cupom', error.message + '. O cupom foi retirado; tente finalizar de novo.'); }
       if (m.includes('fetch') || m.includes('network')) return avisar('Sem conexão', 'Verifique sua internet e tente de novo.');
       return avisar('Não foi possível fazer o pedido', 'Saia da conta, entre de novo e tente outra vez. Se continuar, fale com o suporte.');
@@ -396,8 +408,9 @@ export default function ClienteScreen() {
 
   // Cálculos dinâmicos para exibir no resumo do carrinho
   const subtotalAtual = carrinho.reduce((acc, i) => acc + Number(i.preco) * i.qtd, 0);
-  const distAtual = lojaSelecionada && latCliente ? calcularDistanciaKm(lojaSelecionada.latitude, lojaSelecionada.longitude, latCliente, lngCliente) : 0;
-  const freteAtual = lojaSelecionada ? calcularFreteLoja(lojaSelecionada, subtotalAtual, distAtual) : { valor: 0, dentroDoRaio: true };
+  const retiradaAtual = tipoEntrega === 'retirada' && !!lojaSelecionada?.aceita_retirada;
+  const distAtual = !retiradaAtual && lojaSelecionada && latCliente ? calcularDistanciaKm(lojaSelecionada.latitude, lojaSelecionada.longitude, latCliente, lngCliente) : 0;
+  const freteAtual = retiradaAtual ? { valor: 0, dentroDoRaio: true } : lojaSelecionada ? calcularFreteLoja(lojaSelecionada, subtotalAtual, distAtual) : { valor: 0, dentroDoRaio: true };
   const resumoAtual = calcularResumoPedido({
     subtotalProdutos: subtotalAtual,
     valorEntrega: freteAtual.valor,
@@ -484,7 +497,7 @@ export default function ClienteScreen() {
                     {l.aberta ? 'ABERTA' : 'FECHADA'}
                   </Text>
                 </View>
-                <Text style={s.txt}>{l.categoria} • {l.tipo_frete === 'fixo' ? `Entrega R$ ${Number(l.frete_fixo_valor).toFixed(2)}` : `Entrega a partir de R$ ${Number(l.frete_base_valor).toFixed(2)}`}</Text>
+                <Text style={s.txt}>{l.categoria} • {l.tipo_frete === 'fixo' ? `Entrega R$ ${Number(l.frete_fixo_valor).toFixed(2)}` : `Entrega a partir de R$ ${Number(l.frete_base_valor).toFixed(2)}`}{l.aceita_retirada ? ' • 🏃 Retirada' : ''}</Text>
               </TouchableOpacity>
             ))}
             <TouchableOpacity style={s.btnSair} onPress={() => supabase.auth.signOut().then(() => router.replace('/'))}>
@@ -558,15 +571,30 @@ export default function ClienteScreen() {
                 ))}
                 <View style={{ height: 12 }} />
 
-                <TextInput
-                  style={s.input}
-                  placeholder="Rua, número, ponto de referência..."
-                  value={endereco}
-                  onChangeText={setEndereco}
-                />
-                <TouchableOpacity style={s.btnGps} onPress={capturarGpsCliente}>
-                  <Text style={s.txtBranco}>{latCliente ? '📍 Localização Exata Marcada!' : '📍 Marcar Minha Localização GPS'}</Text>
-                </TouchableOpacity>
+                {lojaSelecionada.aceita_retirada && (
+                  <View style={[s.rowGap, { marginBottom: 10 }]}>
+                    {[{ id: 'entrega', label: '🛵 Entrega' }, { id: 'retirada', label: '🏃 Retirar no local' }].map((t) => (
+                      <TouchableOpacity key={t.id} style={[s.btnPag, tipoEntrega === t.id && s.btnPagAtivo]} onPress={() => setTipoEntrega(t.id)}>
+                        <Text style={tipoEntrega === t.id ? s.txtBranco : s.txtEscuro}>{t.label}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
+                {retiradaAtual ? (
+                  <Text style={s.txt}>Você busca o pedido na loja, sem taxa de entrega. Avisamos quando estiver pronto.</Text>
+                ) : (
+                  <>
+                    <TextInput
+                      style={s.input}
+                      placeholder="Rua, número, ponto de referência..."
+                      value={endereco}
+                      onChangeText={setEndereco}
+                    />
+                    <TouchableOpacity style={s.btnGps} onPress={capturarGpsCliente}>
+                      <Text style={s.txtBranco}>{latCliente ? '📍 Localização Exata Marcada!' : '📍 Marcar Minha Localização GPS'}</Text>
+                    </TouchableOpacity>
+                  </>
+                )}
 
                 <View style={[s.rowGap, { marginTop: 12 }]}>
                   <TextInput
@@ -586,7 +614,7 @@ export default function ClienteScreen() {
                   {[
                     { id: 'pix_online', label: 'Pix App' },
                     { id: 'cartao_online', label: 'Cartão App' },
-                    { id: 'entrega', label: 'Na Entrega' },
+                    { id: 'entrega', label: retiradaAtual ? 'Na Retirada' : 'Na Entrega' },
                   ].filter((m) => m.id === 'entrega' || lojaSelecionada.mp_conectado).map((m) => (
                     <TouchableOpacity
                       key={m.id}
@@ -600,7 +628,7 @@ export default function ClienteScreen() {
 
                 <View style={s.resumoBox}>
                   <Text style={s.txt}>Produtos: R$ {resumoAtual.subtotalProdutos.toFixed(2)}</Text>
-                  <Text style={s.txt}>Entrega {latCliente ? `(${distAtual} km)` : ''}: R$ {resumoAtual.valorEntrega.toFixed(2)}</Text>
+                  <Text style={s.txt}>{retiradaAtual ? 'Retirada no local: grátis' : `Entrega ${latCliente ? `(${distAtual} km)` : ''}: R$ ${resumoAtual.valorEntrega.toFixed(2)}`}</Text>
                   {resumoAtual.taxaConveniencia > 0 && (
                     <Text style={s.txt}>Taxa conveniência (Cartão): R$ {resumoAtual.taxaConveniencia.toFixed(2)}</Text>
                   )}
@@ -628,7 +656,7 @@ export default function ClienteScreen() {
             <View key={p.id} style={s.card}>
               <View style={s.rowBetween}>
                 <Text style={s.titulo}>{p.lojas?.nome}</Text>
-                <Text style={s.badge}>{(STATUS_LABEL[p.status] || p.status).toUpperCase()}</Text>
+                <Text style={s.badge}>{(rotuloStatus(p.status, p.tipo_entrega)).toUpperCase()}</Text>
               </View>
               <Text style={s.txt}>{new Date(p.criado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} • Total R$ {Number(p.total_cliente).toFixed(2)}</Text>
 
@@ -640,7 +668,7 @@ export default function ClienteScreen() {
                     return (
                       <View key={etapa} style={{ flex: 1, alignItems: 'center' }}>
                         <View style={[s.bolinha, feito && s.bolinhaFeita]} />
-                        <Text style={[s.etapaTxt, feito && { color: '#EA1D2C', fontWeight: 'bold' }]}>{STATUS_LABEL[etapa]}</Text>
+                        <Text style={[s.etapaTxt, feito && { color: '#EA1D2C', fontWeight: 'bold' }]}>{rotuloStatus(etapa, p.tipo_entrega)}</Text>
                       </View>
                     );
                   })}
@@ -661,18 +689,18 @@ export default function ClienteScreen() {
                     </View>
                   ))}
                   <Text style={[s.txt, { marginTop: 8 }]}>Produtos: R$ {Number(p.subtotal_produtos).toFixed(2)}</Text>
-                  <Text style={s.txt}>Entrega: R$ {Number(p.valor_entrega).toFixed(2)}</Text>
+                  <Text style={s.txt}>{p.tipo_entrega === 'retirada' ? 'Retirada no local' : `Entrega: R$ ${Number(p.valor_entrega).toFixed(2)}`}</Text>
                   {Number(p.taxa_conveniencia) > 0 && <Text style={s.txt}>Taxa do cartão: R$ {Number(p.taxa_conveniencia).toFixed(2)}</Text>}
                   {Number(p.desconto_cupom) > 0 && <Text style={s.verde}>Cupom {p.cupom_codigo}: - R$ {Number(p.desconto_cupom).toFixed(2)}</Text>}
                   <Text style={s.totalTxt}>Total: R$ {Number(p.total_cliente).toFixed(2)}</Text>
-                  <Text style={s.txt}>Pagamento: {p.metodo_pagamento === 'pix_online' ? 'Pix pelo app' : p.metodo_pagamento === 'cartao_online' ? 'Cartão pelo app' : 'Na entrega'}</Text>
-                  <Text style={s.txt}>Endereço: {p.endereco_entrega}</Text>
+                  <Text style={s.txt}>Pagamento: {p.metodo_pagamento === 'pix_online' ? 'Pix pelo app' : p.metodo_pagamento === 'cartao_online' ? 'Cartão pelo app' : p.tipo_entrega === 'retirada' ? 'Na retirada' : 'Na entrega'}</Text>
+                  {p.tipo_entrega !== 'retirada' && <Text style={s.txt}>Endereço: {p.endereco_entrega}</Text>}
                 </View>
               )}
 
               {p.status === 'saiu_entrega' && (
                 <TouchableOpacity style={[s.btnPrincipal, { backgroundColor: '#2E7D32' }]} onPress={() => confirmarRecebimento(p)}>
-                  <Text style={s.txtBranco}>✅ Recebi meu pedido</Text>
+                  <Text style={s.txtBranco}>{p.tipo_entrega === 'retirada' ? '✅ Já retirei meu pedido' : '✅ Recebi meu pedido'}</Text>
                 </TouchableOpacity>
               )}
 
