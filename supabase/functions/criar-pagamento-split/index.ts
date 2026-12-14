@@ -22,7 +22,7 @@ Deno.serve(async (req) => {
     const { pedidoId } = await req.json();
     const { data: pedido } = await admin
       .from('pedidos')
-      .select('id, cliente_id, loja_id, status, metodo_pagamento, total_cliente, comissao_app, taxa_conveniencia, desconto_cupom, lojas(nome)')
+      .select('id, cliente_id, loja_id, status, metodo_pagamento, total_cliente, comissao_app, taxa_conveniencia, desconto_cupom, cupom_pago_por, valor_entrega, lojas(nome)')
       .eq('id', pedidoId).single();
     if (!pedido || pedido.cliente_id !== user.id) return json({ erro: 'Pedido não encontrado' }, 404);
     if (pedido.status !== 'aguardando_pagamento') return json({ erro: 'Pedido não está aguardando pagamento' }, 400);
@@ -32,18 +32,21 @@ Deno.serve(async (req) => {
 
     const total = Number(pedido.total_cliente);
     // Regra do SambaFood:
-    // - Comissão de 5% só sobre os produtos (a entrega vai inteira pro lojista).
+    // - Comissão de 5% só sobre os produtos.
     // - No cartão o cliente paga R$ 1 de conveniência, que é do app.
-    // - O cupom é bancado pelo app (sai da parte do app).
-    // - A taxa do Mercado Pago também sai da parte do app: o MP cobra do lojista,
-    //   então descontamos uma estimativa dela da nossa taxa pro lojista receber cheio.
+    // - Cupom do SambaFood sai da parte do app; cupom criado pela loja sai da parte da loja.
+    // - Entrega é da loja. O MP cobra a taxa dele do lojista sobre o total:
+    //   a parte da taxa sobre a ENTREGA fica com o lojista; a parte sobre o resto
+    //   o app devolve (descontando da nossa taxa).
     const { data: cfg } = await admin.from('config_app').select('taxa_mp_pix_percent, taxa_mp_cartao_percent').eq('id', 1).single();
     const percMP = pedido.metodo_pagamento === 'pix_online'
       ? Number(cfg?.taxa_mp_pix_percent ?? 0.99)
       : Number(cfg?.taxa_mp_cartao_percent ?? 4.98);
-    const taxaMP = Number(((total * percMP) / 100).toFixed(2));
-    // Se o resultado for negativo, fica 0 (o MP não aceita taxa negativa).
-    const taxaApp = Math.max(0, Number((Number(pedido.comissao_app) + Number(pedido.taxa_conveniencia || 0) - Number(pedido.desconto_cupom || 0) - taxaMP).toFixed(2)));
+    const baseSemEntrega = Math.max(0, total - Number(pedido.valor_entrega || 0));
+    const taxaMP = Number(((baseSemEntrega * percMP) / 100).toFixed(2));
+    const cupomApp = pedido.cupom_pago_por === 'loja' ? 0 : Number(pedido.desconto_cupom || 0);
+    // Se o resultado for negativo, fica 0 (o MP não aceita taxa negativa); a diferença vai pra carteira.
+    const taxaApp = Math.max(0, Number((Number(pedido.comissao_app) + Number(pedido.taxa_conveniencia || 0) - cupomApp - taxaMP).toFixed(2)));
     const notificacao = `${URL_SB}/functions/v1/mp-webhook?pedido=${pedido.id}`;
     const nomeLoja = (pedido as any).lojas?.nome || 'SambaFood';
     const headers = {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
   ScrollView, Alert, ActivityIndicator, Linking, Clipboard, Image,
@@ -7,6 +7,7 @@ import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { avisar } from '../lib/avisar';
+import ChatReclamacao from '../components/ChatReclamacao';
 import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido } from '../lib/calculos';
 
 const STATUS_LABEL = {
@@ -43,6 +44,16 @@ export default function ClienteScreen() {
   const [meusPedidos, setMeusPedidos] = useState([]);
   const [pixCopiaCola, setPixCopiaCola] = useState('');
   const [cuponsAtivos, setCuponsAtivos] = useState([]);
+  const [enviandoPedido, setEnviandoPedido] = useState(false);
+
+  // Busca (lupa)
+  const [busca, setBusca] = useState('');
+  const [resultado, setResultado] = useState(null); // { lojas: [], produtos: [] }
+  const ultimaBusca = useRef('');
+
+  // Reclamações
+  const [minhasReclamacoes, setMinhasReclamacoes] = useState({}); // pedido_id -> reclamação
+  const [reclamacaoAberta, setReclamacaoAberta] = useState(null);
 
   useEffect(() => { iniciar(); }, []);
 
@@ -58,6 +69,7 @@ export default function ClienteScreen() {
     await carregarCupons();
     escutarCupons();
     await carregarMeusPedidos(user.id);
+    await carregarReclamacoes(user.id);
     escutarMeusPedidos(user.id);
     setCarregando(false);
   }
@@ -72,7 +84,7 @@ export default function ClienteScreen() {
 
 
   async function carregarCupons() {
-    const { data } = await supabase.from('cupons').select('*').eq('ativo', true);
+    const { data } = await supabase.from('cupons').select('*, lojas(nome)').eq('ativo', true).order('criado_em', { ascending: false });
     if (data) setCuponsAtivos(data.filter((c) => Number(c.limite_verba) - Number(c.verba_utilizada) >= Number(c.valor_desconto)));
   }
 
@@ -84,10 +96,51 @@ export default function ClienteScreen() {
       (ev) => {
         carregarCupons();
         if (ev.eventType === 'INSERT' && ev.new?.ativo) {
-          avisar('🎉 Cupom novo!', `Use ${ev.new.codigo} e ganhe R$ ${Number(ev.new.valor_desconto).toFixed(2)} de desconto em pedidos a partir de R$ ${Number(ev.new.pedido_minimo).toFixed(2)}.`);
+          avisar('🎉 Cupom novo!', `${ev.new.loja_id ? 'Uma loja criou um cupom: ' : ''}Use ${ev.new.codigo} e ganhe R$ ${Number(ev.new.valor_desconto).toFixed(2)} de desconto em pedidos a partir de R$ ${Number(ev.new.pedido_minimo).toFixed(2)}.`);
         }
       }
     ).subscribe();
+  }
+
+  async function pesquisar(texto) {
+    setBusca(texto);
+    const t = texto.trim().replace(/[,()%*]/g, ' ').trim();
+    ultimaBusca.current = t;
+    if (t.length < 2) return setResultado(null);
+    const termo = `%${t}%`;
+    const [{ data: ls }, { data: ps }] = await Promise.all([
+      supabase.from('lojas').select('*').eq('ativa', true).or(`nome.ilike.${termo},categoria.ilike.${termo}`).limit(20),
+      supabase.from('produtos').select('*, lojas(id, nome, aberta, ativa)').eq('disponivel', true)
+        .or(`nome.ilike.${termo},descricao.ilike.${termo},categoria.ilike.${termo}`).limit(40),
+    ]);
+    if (ultimaBusca.current !== t) return; // chegou resposta de uma busca antiga
+    const lojasRes = (ls || []).sort((a, b) => Number(b.aberta) - Number(a.aberta) || a.nome.localeCompare(b.nome));
+    const produtosRes = (ps || []).filter((p) => p.lojas?.ativa)
+      .sort((a, b) => Number(b.lojas.aberta) - Number(a.lojas.aberta) || Number(a.preco) - Number(b.preco));
+    setResultado({ lojas: lojasRes, produtos: produtosRes });
+  }
+
+  function abrirLojaPorId(lojaId) {
+    const loja = lojas.find((l) => l.id === lojaId);
+    if (!loja) return avisar('Loja indisponível', 'Esta loja não está aceitando pedidos agora.');
+    setBusca(''); setResultado(null);
+    abrirLoja(loja);
+  }
+
+  async function carregarReclamacoes(uid) {
+    const { data } = await supabase.from('reclamacoes').select('*').eq('cliente_id', uid);
+    if (data) setMinhasReclamacoes(Object.fromEntries(data.map((r) => [r.pedido_id, r])));
+  }
+
+  async function abrirReclamacao(pedido) {
+    const existente = minhasReclamacoes[pedido.id];
+    if (existente) return setReclamacaoAberta(existente.id);
+    const { data, error } = await supabase.from('reclamacoes')
+      .insert({ pedido_id: pedido.id, cliente_id: userId, loja_id: pedido.loja_id })
+      .select().single();
+    if (error) return avisar('Não foi possível abrir', 'Tente de novo em alguns instantes.');
+    await carregarReclamacoes(userId);
+    setReclamacaoAberta(data.id);
   }
 
   async function carregarLojas() {
@@ -138,6 +191,9 @@ export default function ClienteScreen() {
 
     if (!cupom) return avisar('Cupom não existe', `Não encontramos o cupom "${codigo}". Confira se digitou certo.`);
     if (!cupom.ativo) return avisar('Cupom encerrado', 'Esta promoção já terminou.');
+    if (cupom.loja_id && cupom.loja_id !== lojaSelecionada.id) {
+      return avisar('Cupom de outra loja', 'Este cupom só vale na loja que o criou.');
+    }
     const verbaRestante = Number(cupom.limite_verba) - Number(cupom.verba_utilizada);
     if (verbaRestante < Number(cupom.valor_desconto)) {
       return avisar('Cupom esgotado', 'Esta promoção já atingiu o limite de usos.');
@@ -161,7 +217,18 @@ export default function ClienteScreen() {
   }
 
 
-    async function finalizarPedido() {
+  async function finalizarPedido() {
+    if (enviandoPedido) return;
+    setEnviandoPedido(true);
+    try {
+      await enviarPedido();
+    } finally {
+      setEnviandoPedido(false);
+    }
+  }
+
+  async function enviarPedido() {
+    if (!lojaSelecionada.aberta) return avisar('Loja fechada', 'Esta loja não está recebendo pedidos agora.');
     if (carrinho.length === 0) return avisar('Carrinho vazio', 'Adicione itens antes de pedir.');
     if (metodoPagamento !== 'entrega' && !lojaSelecionada.mp_conectado) {
       return avisar('Pagamento online indisponível', 'Esta loja ainda só aceita pagamento na entrega.');
@@ -194,9 +261,13 @@ export default function ClienteScreen() {
       valorEntrega: freteInfo.valor,
       metodoPagamento,
       descontoCupom: cupomAplicado ? cupomAplicado.valor_desconto : 0,
+      cupomDaLoja: !!cupomAplicado?.loja_id,
       taxaComissaoPercent: taxaPercent,
       taxaConvenienciaCartao: configApp.taxa_conveniencia_cartao,
     });
+
+    // Garante que a conta tem perfil (evita o erro pedidos_cliente_id_fkey)
+    await supabase.from('perfis').upsert({ id: userId }, { onConflict: 'id', ignoreDuplicates: true });
 
     const { data: pedidoCriado, error } = await supabase
       .from('pedidos')
@@ -222,7 +293,12 @@ export default function ClienteScreen() {
       .select()
       .single();
 
-    if (error) return avisar('Erro ao pedir', error.message);
+    if (error) {
+      const m = (error.message || '').toLowerCase();
+      if (m.includes('cupom')) { setCupomAplicado(null); return avisar('Problema com o cupom', error.message + '. O cupom foi retirado; tente finalizar de novo.'); }
+      if (m.includes('fetch') || m.includes('network')) return avisar('Sem conexão', 'Verifique sua internet e tente de novo.');
+      return avisar('Não foi possível fazer o pedido', 'Saia da conta, entre de novo e tente outra vez. Se continuar, fale com o suporte.');
+    }
 
     const itensInsert = carrinho.map((i) => ({
       pedido_id: pedidoCriado.id,
@@ -279,6 +355,7 @@ export default function ClienteScreen() {
     valorEntrega: freteAtual.valor,
     metodoPagamento,
     descontoCupom: cupomAplicado ? cupomAplicado.valor_desconto : 0,
+    cupomDaLoja: !!cupomAplicado?.loja_id,
     taxaComissaoPercent: metodoPagamento === 'cartao_online' ? configApp.taxa_cartao_online : configApp.taxa_pix_entrega,
     taxaConvenienciaCartao: configApp.taxa_conveniencia_cartao,
   });
@@ -297,13 +374,61 @@ export default function ClienteScreen() {
       <ScrollView contentContainerStyle={s.scroll}>
         {aba === 'lojas' && !lojaSelecionada && (
           <>
-            {cuponsAtivos.map((c) => (
+            <View style={s.buscaBox}>
+              <Text style={{ fontSize: 18 }}>🔍</Text>
+              <TextInput
+                style={s.buscaInput}
+                placeholder="Buscar loja, produto ou categoria"
+                value={busca}
+                onChangeText={pesquisar}
+                autoCorrect={false}
+              />
+              {busca !== '' && (
+                <TouchableOpacity onPress={() => pesquisar('')}><Text style={{ fontSize: 16, color: '#999' }}>✕</Text></TouchableOpacity>
+              )}
+            </View>
+
+            {resultado && (
+              <>
+                {resultado.lojas.length === 0 && resultado.produtos.length === 0 && (
+                  <Text style={s.aviso}>Nada encontrado para "{busca.trim()}".</Text>
+                )}
+                {resultado.lojas.length > 0 && <Text style={s.secao}>Lojas ({resultado.lojas.length})</Text>}
+                {resultado.lojas.map((l) => (
+                  <TouchableOpacity key={l.id} style={s.card} onPress={() => abrirLojaPorId(l.id)}>
+                    <View style={s.rowBetween}>
+                      <Text style={s.titulo}>{l.nome}</Text>
+                      <Text style={[s.badge, !l.aberta && { backgroundColor: '#EEE', color: '#777' }]}>{l.aberta ? 'ABERTA' : 'FECHADA'}</Text>
+                    </View>
+                    <Text style={s.txt}>{l.categoria}</Text>
+                  </TouchableOpacity>
+                ))}
+                {resultado.produtos.length > 0 && <Text style={s.secao}>Produtos ({resultado.produtos.length})</Text>}
+                {resultado.produtos.map((p) => (
+                  <TouchableOpacity key={p.id} style={s.card} onPress={() => abrirLojaPorId(p.loja_id)}>
+                    <View style={s.rowBetween}>
+                      {p.imagem_url ? <Image source={{ uri: p.imagem_url }} style={{ width: 56, height: 56, borderRadius: 8, marginRight: 12 }} /> : null}
+                      <View style={{ flex: 1 }}>
+                        <Text style={s.titulo}>{p.nome}</Text>
+                        <Text style={s.txt}>{p.lojas?.nome}{p.lojas?.aberta ? '' : ' • fechada agora'}</Text>
+                      </View>
+                      <Text style={s.preco}>R$ {Number(p.preco).toFixed(2)}</Text>
+                    </View>
+                  </TouchableOpacity>
+                ))}
+              </>
+            )}
+
+            {!resultado && cuponsAtivos.length > 0 && <Text style={s.secao}>🎟️ Cupons</Text>}
+            {!resultado && cuponsAtivos.map((c) => (
               <View key={c.id} style={[s.card, { borderLeftWidth: 5, borderLeftColor: '#2E7D32' }]}>
-                <Text style={s.titulo}>🎉 Cupom {c.codigo}</Text>
-                <Text style={s.txt}>R$ {Number(c.valor_desconto).toFixed(2)} de desconto em pedidos a partir de R$ {Number(c.pedido_minimo).toFixed(2)}. Digite o código ao finalizar o pedido.</Text>
+                <Text style={s.titulo}>🎉 {c.codigo}</Text>
+                <Text style={s.txt}>R$ {Number(c.valor_desconto).toFixed(2)} de desconto em pedidos a partir de R$ {Number(c.pedido_minimo).toFixed(2)}.</Text>
+                <Text style={s.txt}>{c.loja_id ? `Só na loja ${c.lojas?.nome || ''}` : 'Vale em todas as lojas'} • digite o código ao finalizar.</Text>
               </View>
             ))}
-            {lojas.map((l) => (
+            {!resultado && <Text style={s.secao}>Lojas</Text>}
+            {!resultado && lojas.map((l) => (
               <TouchableOpacity key={l.id} style={s.card} onPress={() => abrirLoja(l)}>
                 <View style={s.rowBetween}>
                   <Text style={s.titulo}>{l.nome}</Text>
@@ -329,6 +454,13 @@ export default function ClienteScreen() {
             </TouchableOpacity>
 
             <Text style={s.tituloGrande}>{lojaSelecionada.nome}</Text>
+            {!lojaSelecionada.aberta && <Text style={[s.aviso, { marginTop: 0, marginBottom: 12 }]}>Esta loja está fechada agora.</Text>}
+            {cuponsAtivos.filter((c) => !c.loja_id || c.loja_id === lojaSelecionada.id).map((c) => (
+              <TouchableOpacity key={c.id} style={[s.card, { borderLeftWidth: 5, borderLeftColor: '#2E7D32', paddingVertical: 10 }]} onPress={() => { setCodigoCupom(c.codigo); avisar('Código copiado pro carrinho', `Toque em Aplicar no carrinho para usar o ${c.codigo}.`); }}>
+                <Text style={s.titulo}>🎟️ {c.codigo} • R$ {Number(c.valor_desconto).toFixed(2)} off</Text>
+                <Text style={s.txt}>Pedido mínimo R$ {Number(c.pedido_minimo).toFixed(2)} • {c.loja_id ? 'cupom da loja' : 'cupom SambaFood'} • toque para usar</Text>
+              </TouchableOpacity>
+            ))}
 
             {produtos.map((prod) => {
               const noCarrinho = carrinho.find((i) => i.id === prod.id);
@@ -415,15 +547,19 @@ export default function ClienteScreen() {
                   <Text style={s.totalTxt}>Total: R$ {resumoAtual.totalCliente.toFixed(2)}</Text>
                 </View>
 
-                <TouchableOpacity style={s.btnPrincipal} onPress={finalizarPedido}>
-                  <Text style={s.txtBranco}>Confirmar Pedido</Text>
+                <TouchableOpacity style={[s.btnPrincipal, enviandoPedido && { opacity: 0.6 }]} onPress={finalizarPedido} disabled={enviandoPedido}>
+                  {enviandoPedido ? <ActivityIndicator color="#FFF" /> : <Text style={s.txtBranco}>Confirmar Pedido</Text>}
                 </TouchableOpacity>
               </View>
             )}
           </>
         )}
 
-        {aba === 'pedidos' && (
+        {aba === 'pedidos' && reclamacaoAberta && (
+          <ChatReclamacao reclamacaoId={reclamacaoAberta} quem="cliente" onVoltar={() => { setReclamacaoAberta(null); carregarReclamacoes(userId); }} />
+        )}
+
+        {aba === 'pedidos' && !reclamacaoAberta && (
           meusPedidos.length === 0 ? <Text style={s.aviso}>Você ainda não fez nenhum pedido.</Text> :
           meusPedidos.map((p) => (
             <View key={p.id} style={s.card}>
@@ -441,6 +577,16 @@ export default function ClienteScreen() {
       <Text style={s.txtBranco}>📋 Copiar Código Pix Copia e Cola</Text>
     </TouchableOpacity>
   )}
+
+              {!['aguardando_pagamento', 'cancelado'].includes(p.status) && (
+                <TouchableOpacity style={[s.btnGps, { backgroundColor: minhasReclamacoes[p.id] ? '#555' : '#FFF', borderWidth: 1, borderColor: '#555', marginTop: 8 }]} onPress={() => abrirReclamacao(p)}>
+                  <Text style={{ fontWeight: 'bold', color: minhasReclamacoes[p.id] ? '#FFF' : '#555' }}>
+                    {minhasReclamacoes[p.id]
+                      ? `💬 Ver reclamação (${minhasReclamacoes[p.id].status === 'resolvida' ? 'resolvida' : minhasReclamacoes[p.id].status === 'com_admin' ? 'com o suporte' : 'em andamento'})`
+                      : '⚠️ Tive um problema com este pedido'}
+                  </Text>
+                </TouchableOpacity>
+              )}
 
               {p.status === 'saiu_entrega' && p.entregador_lat && (
                 <TouchableOpacity
@@ -490,6 +636,9 @@ const s = StyleSheet.create({
   txtEscuro: { color: '#444', fontWeight: 'bold', fontSize: 12 },
   btnSair: { padding: 16, alignItems: 'center' },
   txtSair: { color: '#C62828', fontWeight: 'bold' },
+  secao: { fontSize: 16, fontWeight: 'bold', color: '#333', marginTop: 6, marginBottom: 8 },
+  buscaBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FFF', borderRadius: 12, paddingHorizontal: 12, marginBottom: 14, elevation: 2, borderWidth: 1, borderColor: '#EEE' },
+  buscaInput: { flex: 1, paddingVertical: 12, fontSize: 15 },
 });
 
 
