@@ -22,6 +22,9 @@ export default function LojistaScreen() {
   const [latLoja, setLatLoja] = useState(null);
   const [lngLoja, setLngLoja] = useState(null);
   const [aberta, setAberta] = useState(true);
+  const [horarioAuto, setHorarioAuto] = useState(false);
+  const [horarioAbre, setHorarioAbre] = useState('18:00');
+  const [horarioFecha, setHorarioFecha] = useState('23:00');
 
   const [tipoFrete, setTipoFrete] = useState('fixo');
   const [freteFixoValor, setFreteFixoValor] = useState('5.00');
@@ -75,6 +78,9 @@ export default function LojistaScreen() {
       setLatLoja(data.latitude);
       setLngLoja(data.longitude);
       setAberta(data.aberta);
+      setHorarioAuto(!!data.horario_auto);
+      setHorarioAbre(data.horario_abre || '18:00');
+      setHorarioFecha(data.horario_fecha || '23:00');
       setTipoFrete(data.tipo_frete || 'fixo');
       setFreteFixoValor(String(data.frete_fixo_valor ?? '5.00'));
       setFreteGratisAcima(data.frete_gratis_acima ? String(data.frete_gratis_acima) : '');
@@ -182,9 +188,14 @@ export default function LojistaScreen() {
 
   async function salvarLoja() {
     if (!nomeLoja || !latLoja) return avisar('Atenção', 'Preencha o nome e capture o GPS da loja.');
+    const hora = /^([01]?\d|2[0-3]):[0-5]\d$/;
+    if (horarioAuto && (!hora.test(horarioAbre.trim()) || !hora.test(horarioFecha.trim()))) {
+      return avisar('Horário inválido', 'Use o formato 18:00 para abrir e fechar.');
+    }
     const dados = {
       dono_id: userId, nome: nomeLoja.trim(), categoria: categoriaLoja.trim(),
       latitude: latLoja, longitude: lngLoja, aberta,
+      horario_auto: horarioAuto, horario_abre: horarioAbre.trim(), horario_fecha: horarioFecha.trim(),
       tipo_frete: tipoFrete,
       frete_fixo_valor: parseFloat(freteFixoValor.replace(',', '.')) || 0,
       frete_gratis_acima: freteGratisAcima ? parseFloat(freteGratisAcima.replace(',', '.')) : null,
@@ -329,6 +340,7 @@ export default function LojistaScreen() {
               <Text style={s.txt}>📍 {p.endereco_entrega}</Text>
               <Text style={s.txt}>💳 {p.metodo_pagamento === 'entrega' ? 'Na Entrega' : 'Pago Online'} | Total: R$ {Number(p.total_cliente).toFixed(2)}</Text>
               <Text style={s.verde}>✅ Seu ganho líquido: R$ {Number(p.repasse_lojista).toFixed(2)}</Text>
+              {p.nota ? <Text style={s.txt}>Nota do cliente: {'⭐'.repeat(p.nota)}{p.comentario_nota ? ` — "${p.comentario_nota}"` : ''}</Text> : null}
               <View style={s.boxItens}>
                 {p.pedido_itens?.map((i) => (
                   <View key={i.id}>
@@ -526,9 +538,20 @@ export default function LojistaScreen() {
             <View style={s.card}>
               <Text style={s.titulo}>🏪 Dados da Loja</Text>
               <View style={s.rowBetween}>
-                <Text style={s.txt}>Loja Aberta:</Text>
-                <Switch value={aberta} onValueChange={setAberta} />
+                <Text style={s.txt}>Abrir e fechar sozinha pelo horário:</Text>
+                <Switch value={horarioAuto} onValueChange={setHorarioAuto} />
               </View>
+              {horarioAuto ? (
+                <View style={s.rowGap}>
+                  <TextInput style={[s.input, { flex: 1 }]} placeholder="Abre (18:00)" value={horarioAbre} onChangeText={setHorarioAbre} maxLength={5} />
+                  <TextInput style={[s.input, { flex: 1 }]} placeholder="Fecha (23:00)" value={horarioFecha} onChangeText={setHorarioFecha} maxLength={5} />
+                </View>
+              ) : (
+                <View style={s.rowBetween}>
+                  <Text style={s.txt}>Loja Aberta:</Text>
+                  <Switch value={aberta} onValueChange={setAberta} />
+                </View>
+              )}
               <TextInput style={s.input} placeholder="Nome do Estabelecimento" value={nomeLoja} onChangeText={setNomeLoja} />
               <TextInput style={s.input} placeholder="Categoria (Lanches, Pizzaria, Açaí...)" value={categoriaLoja} onChangeText={setCategoriaLoja} />
               <TouchableOpacity style={s.btnGps} onPress={capturarGpsLoja}>

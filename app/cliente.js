@@ -8,7 +8,7 @@ import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { avisar, confirmar } from '../lib/avisar';
 import ChatReclamacao from '../components/ChatReclamacao';
-import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido } from '../lib/calculos';
+import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido, comAbertaAgora } from '../lib/calculos';
 
 const STATUS_LABEL = {
   aguardando_pagamento: 'Aguardando pagamento',
@@ -59,6 +59,7 @@ export default function ClienteScreen() {
   const [minhasReclamacoes, setMinhasReclamacoes] = useState({}); // pedido_id -> reclamação
   const [reclamacaoAberta, setReclamacaoAberta] = useState(null);
   const [pedidoExpandido, setPedidoExpandido] = useState(null);
+  const [notas, setNotas] = useState({}); // pedido_id -> { nota, comentario }
 
   useEffect(() => { iniciar(); }, []);
 
@@ -115,12 +116,12 @@ export default function ClienteScreen() {
     const termo = `%${t}%`;
     const [{ data: ls }, { data: ps }] = await Promise.all([
       supabase.from('lojas').select('*').eq('ativa', true).or(`nome.ilike.${termo},categoria.ilike.${termo}`).limit(20),
-      supabase.from('produtos').select('*, lojas(id, nome, aberta, ativa)').eq('disponivel', true)
+      supabase.from('produtos').select('*, lojas(id, nome, aberta, ativa, horario_auto, horario_abre, horario_fecha)').eq('disponivel', true)
         .or(`nome.ilike.${termo},descricao.ilike.${termo},categoria.ilike.${termo}`).limit(40),
     ]);
     if (ultimaBusca.current !== t) return; // chegou resposta de uma busca antiga
-    const lojasRes = (ls || []).sort((a, b) => Number(b.aberta) - Number(a.aberta) || a.nome.localeCompare(b.nome));
-    const produtosRes = (ps || []).filter((p) => p.lojas?.ativa)
+    const lojasRes = (ls || []).map(comAbertaAgora).sort((a, b) => Number(b.aberta) - Number(a.aberta) || a.nome.localeCompare(b.nome));
+    const produtosRes = (ps || []).filter((p) => p.lojas?.ativa).map((p) => ({ ...p, lojas: comAbertaAgora(p.lojas) }))
       .sort((a, b) => Number(b.lojas.aberta) - Number(a.lojas.aberta) || Number(a.preco) - Number(b.preco));
     setResultado({ lojas: lojasRes, produtos: produtosRes });
   }
@@ -137,6 +138,15 @@ export default function ClienteScreen() {
     const { data, error } = await supabase.rpc('confirmar_recebimento', { p_pedido: p.id });
     if (error || !data) return avisar('Não foi possível confirmar', 'Tente de novo em alguns instantes.');
     avisar('Bom apetite! 😋', 'Pedido marcado como entregue.');
+    carregarMeusPedidos(userId);
+  }
+
+  async function enviarNota(p) {
+    const n = notas[p.id] || {};
+    if (!n.nota) return avisar('Escolha a nota', 'Toque nas estrelas de 1 a 5.');
+    const { data, error } = await supabase.rpc('avaliar_pedido', { p_pedido: p.id, p_nota: n.nota, p_comentario: n.comentario || null });
+    if (error || !data) return avisar('Não foi possível enviar', 'Tente de novo em alguns instantes.');
+    avisar('Obrigado!', 'Sua nota foi enviada para a loja.');
     carregarMeusPedidos(userId);
   }
 
@@ -157,8 +167,8 @@ export default function ClienteScreen() {
   }
 
   async function carregarLojas() {
-    const { data } = await supabase.from('lojas').select('*').eq('ativa', true).order('aberta', { ascending: false });
-    if (data) setLojas(data);
+    const { data } = await supabase.from('lojas').select('*').eq('ativa', true);
+    if (data) setLojas(data.map(comAbertaAgora).sort((a, b) => Number(b.aberta) - Number(a.aberta)));
   }
 
   async function abrirLoja(loja) {
@@ -266,7 +276,7 @@ export default function ClienteScreen() {
   }
 
   async function enviarPedido() {
-    if (!lojaSelecionada.aberta) return avisar('Loja fechada', 'Esta loja não está recebendo pedidos agora.');
+    if (!comAbertaAgora(lojaSelecionada).aberta) return avisar('Loja fechada', 'Esta loja não está recebendo pedidos agora.');
     if (carrinho.length === 0) return avisar('Carrinho vazio', 'Adicione itens antes de pedir.');
     if (metodoPagamento !== 'entrega' && !lojaSelecionada.mp_conectado) {
       return avisar('Pagamento online indisponível', 'Esta loja ainda só aceita pagamento na entrega.');
@@ -665,6 +675,25 @@ export default function ClienteScreen() {
                   <Text style={s.txtBranco}>✅ Recebi meu pedido</Text>
                 </TouchableOpacity>
               )}
+
+              {p.status === 'entregue' && (p.nota ? (
+                <Text style={[s.txt, { marginTop: 8 }]}>Sua nota: {'⭐'.repeat(p.nota)}{p.comentario_nota ? ` — ${p.comentario_nota}` : ''}</Text>
+              ) : (
+                <View style={[s.resumoBox, { marginTop: 8 }]}>
+                  <Text style={[s.txt, { fontWeight: 'bold', marginTop: 0 }]}>Como foi seu pedido?</Text>
+                  <View style={[s.rowGap, { marginVertical: 6 }]}>
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <TouchableOpacity key={n} onPress={() => setNotas((x) => ({ ...x, [p.id]: { ...x[p.id], nota: n } }))}>
+                        <Text style={{ fontSize: 28 }}>{(notas[p.id]?.nota || 0) >= n ? '⭐' : '☆'}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                  <TextInput style={s.input} placeholder="Comentário (opcional)" maxLength={300} value={notas[p.id]?.comentario || ''} onChangeText={(t) => setNotas((x) => ({ ...x, [p.id]: { ...x[p.id], comentario: t } }))} />
+                  <TouchableOpacity style={s.btnPrincipal} onPress={() => enviarNota(p)}>
+                    <Text style={s.txtBranco}>Enviar nota</Text>
+                  </TouchableOpacity>
+                </View>
+              ))}
   {pixCopiaCola !== '' && p.status === 'aguardando_pagamento' && (
     <TouchableOpacity
       style={[s.btnGps, { backgroundColor: '#009EE3', marginTop: 8 }]}
