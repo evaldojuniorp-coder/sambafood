@@ -69,6 +69,10 @@ $$;
 revoke all on function public.ligar_cobranca_mensalidade(boolean) from public, anon;
 grant execute on function public.ligar_cobranca_mensalidade(boolean) to authenticated;
 
+-- 4c) Client ID do Mercado Pago lido pelo app (trocar de conta, ex.: CNPJ, sem APK novo)
+alter table public.config_app add column if not exists mp_client_id text;
+update public.config_app set mp_client_id = coalesce(mp_client_id, '7641405556616639') where id = 1;
+
 -- 5) Faturamento do mês anterior (horário de Brasília) e plano correspondente
 create or replace function public.faturamento_mes_anterior(p_loja uuid)
  returns numeric language sql stable security definer set search_path to 'public'

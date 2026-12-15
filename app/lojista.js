@@ -357,7 +357,8 @@ export default function LojistaScreen() {
   async function conectarMercadoPago() {
     const { data: estado, error } = await supabase.rpc('gerar_estado_mp');
     if (error || !estado) return avisar('Erro', 'Não foi possível iniciar a conexão com o Mercado Pago.');
-    const clientId = '7641405556616639';
+    // Client ID vem do Supabase (config_app.mp_client_id). Trocar de conta Mercado Pago não precisa de APK novo.
+    const clientId = configApp?.mp_client_id || '7641405556616639';
     const redirectUri = encodeURIComponent('https://jpitwlosmrvkgdlveawt.supabase.co/functions/v1/mp-oauth');
     const baseAuth = 'https://auth.mercadopago.com.br/authorization';
     const url = `${baseAuth}?client_id=${clientId}&response_type=code&platform_id=mp&state=${estado}&redirect_uri=${redirectUri}`;
