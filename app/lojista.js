@@ -11,6 +11,7 @@ import { supabase } from '../lib/supabase';
 import { avisar, confirmar } from '../lib/avisar';
 import { registrarAvisosLoja, desligarAvisosLoja } from '../lib/notificacoes';
 import ChatPedido from '../components/ChatPedido';
+import ComoFuncionaCobranca from '../components/ComoFuncionaCobranca';
 import { abrirWhatsApp, EMAIL_SUPORTE } from '../lib/contato';
 import { COLUNAS_LOJA, LINK_ENTREGADOR, textoAdicionais, SETORES_SUGERIDOS } from '../lib/lojas';
 
@@ -26,6 +27,8 @@ export default function LojistaScreen() {
 
   const [nomeLoja, setNomeLoja] = useState('');
   const [chatPedido, setChatPedido] = useState(null); // pedido com a conversa aberta
+  const [configApp, setConfigApp] = useState(null); // taxas do SambaFood (para explicar a cobrança)
+  const [aceitouCobranca, setAceitouCobranca] = useState(false);
   const [categoriaLoja, setCategoriaLoja] = useState('Lanches');
   const [latLoja, setLatLoja] = useState(null);
   const [lngLoja, setLngLoja] = useState(null);
@@ -73,6 +76,8 @@ export default function LojistaScreen() {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return router.replace('/');
     setUserId(user.id);
+    const { data: cfg } = await supabase.from('config_app').select('*').eq('id', 1).single();
+    if (cfg) setConfigApp(cfg);
     await carregarLoja(user.id);
     setCarregando(false);
   }
@@ -220,6 +225,7 @@ export default function LojistaScreen() {
 
   async function salvarLoja() {
     if (!nomeLoja || !latLoja) return avisar('Atenção', 'Preencha o nome e capture o GPS da loja.');
+    if (!loja && !aceitouCobranca) return avisar('Atenção', 'Leia "Como funciona a cobrança" e marque que concorda antes de cadastrar a loja.');
     const hora = /^([01]?\d|2[0-3]):[0-5]\d$/;
     const ruim = DIAS.find((_, i) => { const h = horarios[String(i)]; return !h.fechado && (!hora.test(h.abre.trim()) || !hora.test(h.fecha.trim())); });
     if (horarioAuto && ruim) {
@@ -237,6 +243,7 @@ export default function LojistaScreen() {
       frete_adicional_km: parseFloat(freteAdicionalKm.replace(',', '.')) || 0,
       raio_maximo_km: parseFloat(raioMaximoKm.replace(',', '.')) || 10,
     };
+    if (!loja) dados.aceite_cobranca_em = new Date().toISOString();
     const res = loja
       ? await supabase.from('lojas').update(dados).eq('id', loja.id)
       : await supabase.from('lojas').insert(dados);
@@ -611,7 +618,7 @@ export default function LojistaScreen() {
                 <Text style={s.saldo}>R$ {Math.abs(Number(loja.saldo_carteira) || 0).toFixed(2)}</Text>
                 <Text style={s.txt}>
                   {Number(loja.saldo_carteira) < 0
-                    ? 'Comissão de 5% dos pedidos pagos na entrega.'
+                    ? `Comissão de ${String(Number(configApp?.taxa_pix_entrega ?? 3)).replace('.', ',')}% dos pedidos pagos na entrega.`
                     : Number(loja.saldo_carteira) > 0
                     ? 'Cupons do SambaFood usados nos seus pedidos.'
                     : 'Tudo acertado.'}
@@ -624,6 +631,8 @@ export default function LojistaScreen() {
                 </Text>
               </View>
             )}
+
+            <ComoFuncionaCobranca config={configApp} abertoInicial={!loja} />
 
             <View style={s.card}>
               <Text style={s.titulo}>🏪 Dados da Loja</Text>
@@ -718,8 +727,14 @@ export default function LojistaScreen() {
                   </View>
                 </>
               )}
+              {!loja && (
+                <View style={[s.rowBetween, { marginTop: 8 }]}>
+                  <Text style={[s.txt, { flex: 1 }]}>Li e concordo com a forma de cobrança do SambaFood.</Text>
+                  <Switch value={aceitouCobranca} onValueChange={setAceitouCobranca} />
+                </View>
+              )}
               <TouchableOpacity style={s.btnPrincipal} onPress={salvarLoja}>
-                <Text style={s.txtBranco}>Salvar Configurações</Text>
+                <Text style={s.txtBranco}>{loja ? 'Salvar Configurações' : 'Cadastrar Loja'}</Text>
               </TouchableOpacity>
             </View>
 
