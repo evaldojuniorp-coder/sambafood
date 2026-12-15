@@ -39,6 +39,7 @@ Deno.serve(async (req) => {
     loja_id: est.loja_id,
     access_token: tk.access_token,
     refresh_token: tk.refresh_token,
+    public_key: tk.public_key ?? null,
     mp_user_id: String(tk.user_id ?? ''),
     atualizado_em: new Date().toISOString(),
   });

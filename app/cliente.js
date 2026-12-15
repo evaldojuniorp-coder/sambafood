@@ -8,6 +8,7 @@ import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { avisar, confirmar } from '../lib/avisar';
 import ChatPedido from '../components/ChatPedido';
+import CartaoMercadoPago from '../components/CartaoMercadoPago';
 import { EMAIL_SUPORTE } from '../lib/contato';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { COLUNAS_LOJA, lojaVisivel, textoAdicionais, setorProduto } from '../lib/lojas';
@@ -46,6 +47,7 @@ export default function ClienteScreen() {
   const [carrinho, setCarrinho] = useState([]);
   const [adicionaisPorProduto, setAdicionaisPorProduto] = useState({}); // produto_id -> [adicionais]
   const [modalProd, setModalProd] = useState(null);
+  const [cartaoPedido, setCartaoPedido] = useState(null); // { id, chave, valor, email } com o formulário de cartão aberto
   const [selAdicionais, setSelAdicionais] = useState({}); // adicional_id -> quantidade
   const [setorAtivo, setSetorAtivo] = useState('Todos');
   const [vistoChat, setVistoChat] = useState({}); // pedido_id -> última vez que o cliente abriu a conversa
@@ -164,7 +166,7 @@ export default function ClienteScreen() {
     const termo = `%${t}%`;
     const [{ data: ls }, { data: ps }] = await Promise.all([
       supabase.from('lojas').select(COLUNAS_LOJA).eq('ativa', true).or(`nome.ilike.${termo},categoria.ilike.${termo}`).limit(20),
-      supabase.from('produtos').select('*, lojas(id, nome, aberta, ativa, mp_conectado, entrega_bloqueada, horario_auto, horario_abre, horario_fecha)').eq('disponivel', true)
+      supabase.from('produtos').select('*, lojas(id, nome, aberta, ativa, mp_conectado, entrega_bloqueada, horario_auto, horario_abre, horario_fecha, horarios, mensalidade_status, teste_ate, mensalidade_paga_ate)').eq('disponivel', true)
         .or(`nome.ilike.${termo},descricao.ilike.${termo},categoria.ilike.${termo}`).limit(40),
     ]);
     if (ultimaBusca.current !== t) return; // chegou resposta de uma busca antiga
@@ -417,27 +419,31 @@ export default function ClienteScreen() {
       await supabase.from('pedidos').update({ status: 'cancelado' }).eq('id', pedidoCriado.id);
       return avisar('Não foi possível fazer o pedido', `Os itens não foram salvos. Tente de novo.\n\nDetalhe: ${erroItens.message || erroItens.code}`);
     }
-    if (metodoPagamento !== 'entrega') {
+    if (metodoPagamento === 'pix_online') {
       const { data: pgto, error: erroPgto } = await supabase.functions.invoke('criar-pagamento-split', {
         body: { pedidoId: pedidoCriado.id },
       });
-
       const codigoPix = pgto?.point_of_interaction?.transaction_data?.qr_code;
-      const linkCartao = pgto?.init_point;
-
-      if (erroPgto || (metodoPagamento === 'pix_online' && !codigoPix) || (metodoPagamento === 'cartao_online' && !linkCartao)) {
+      if (erroPgto || !codigoPix) {
         await supabase.from('pedidos').update({ status: 'cancelado' }).eq('id', pedidoCriado.id);
-        return avisar('Pagamento não iniciado', 'Não foi possível gerar o pagamento no Mercado Pago. Tente de novo ou escolha pagar na entrega.');
+        return avisar('Pagamento não iniciado', 'Não foi possível gerar o Pix no Mercado Pago. Tente de novo ou escolha pagar na entrega.');
       }
+      setPixCopiaCola(codigoPix);
+      Clipboard.setString(codigoPix);
+      avisar('Pix gerado e copiado!', 'Cole no app do seu banco para pagar. A loja recebe o pedido assim que o pagamento for aprovado.');
+    }
 
-      if (codigoPix) {
-        setPixCopiaCola(codigoPix);
-        Clipboard.setString(codigoPix);
-        avisar('Pix gerado e copiado!', 'Cole no app do seu banco para pagar. A loja recebe o pedido assim que o pagamento for aprovado.');
-      } else {
-        avisar('Pagamento com cartão', 'Você será levado ao Mercado Pago. A loja recebe o pedido assim que o pagamento for aprovado.');
-        Linking.openURL(linkCartao);
+    if (metodoPagamento === 'cartao_online') {
+      // Cartão: abre o formulário do Mercado Pago aqui no app. O carrinho só é limpo quando aprovar.
+      const { data: ini, error: erroIni } = await supabase.functions.invoke('criar-pagamento-split', {
+        body: { pedidoId: pedidoCriado.id, acao: 'iniciar_cartao' },
+      });
+      if (erroIni || !ini?.public_key) {
+        await supabase.from('pedidos').update({ status: 'cancelado' }).eq('id', pedidoCriado.id);
+        return avisar('Cartão indisponível', ini?.erro || 'Não foi possível abrir o pagamento com cartão. Tente Pix ou pagar na entrega.');
       }
+      setCartaoPedido({ id: pedidoCriado.id, chave: ini.public_key, valor: ini.valor, email: ini.email });
+      return;
     }
 
     // O cupom é gasto no banco só quando o pedido vai pra loja (Pix/cartão: após aprovado).
@@ -449,6 +455,36 @@ export default function ClienteScreen() {
     setLojaSelecionada(null);
     setAba('pedidos');
     carregarMeusPedidos(userId);
+  }
+
+  // Resultado do formulário de cartão
+  const MOTIVOS_CARTAO = {
+    cc_rejected_insufficient_amount: 'Saldo ou limite insuficiente.',
+    cc_rejected_bad_filled_security_code: 'Código de segurança (CVV) incorreto.',
+    cc_rejected_bad_filled_date: 'Data de validade incorreta.',
+    cc_rejected_bad_filled_other: 'Confira os dados do cartão.',
+    cc_rejected_call_for_authorize: 'O banco pediu autorização. Ligue para o seu banco e tente de novo.',
+    cc_rejected_high_risk: 'Pagamento recusado por segurança. Tente outro cartão ou Pix.',
+  };
+  async function fimCartao({ status, status_detail }) {
+    const pedidoId = cartaoPedido?.id;
+    setCartaoPedido(null);
+    if (status === 'approved' || status === 'in_process') {
+      avisar(status === 'approved' ? 'Pagamento aprovado! ✅' : 'Pagamento em análise',
+        status === 'approved' ? 'A loja já recebeu seu pedido. Acompanhe em "Meus Pedidos".' : 'O Mercado Pago está analisando. A loja recebe o pedido assim que aprovar.');
+      setCarrinho([]);
+      setLojaSelecionada(null);
+      setAba('pedidos');
+      carregarMeusPedidos(userId);
+      return;
+    }
+    if (pedidoId) await supabase.from('pedidos').update({ status: 'cancelado' }).eq('id', pedidoId).eq('status', 'aguardando_pagamento');
+    avisar('Cartão recusado', `${MOTIVOS_CARTAO[status_detail] || 'O pagamento não foi aprovado.'} Seu carrinho continua aqui: tente outro cartão ou pague com Pix.`);
+  }
+  async function cancelarCartao() {
+    const pedidoId = cartaoPedido?.id;
+    setCartaoPedido(null);
+    if (pedidoId) await supabase.from('pedidos').update({ status: 'cancelado' }).eq('id', pedidoId).eq('status', 'aguardando_pagamento');
   }
 
   if (carregando) return <View style={s.centro}><ActivityIndicator size="large" color="#EA1D2C" /></View>;
@@ -857,6 +893,19 @@ export default function ClienteScreen() {
           ))
         )}
       </ScrollView>
+
+      <Modal visible={!!cartaoPedido} transparent animationType="slide" onRequestClose={cancelarCartao}>
+        {cartaoPedido && (
+          <CartaoMercadoPago
+            pedidoId={cartaoPedido.id}
+            chavePublica={cartaoPedido.chave}
+            valor={cartaoPedido.valor}
+            email={cartaoPedido.email}
+            onResultado={fimCartao}
+            onFechar={cancelarCartao}
+          />
+        )}
+      </Modal>
 
       <Modal visible={!!modalProd} transparent animationType="slide" onRequestClose={() => setModalProd(null)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
