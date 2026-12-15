@@ -15,6 +15,7 @@ export default function AdminScreen() {
   const [cupons, setCupons] = useState([]);
   const [lucroTotal, setLucroTotal] = useState(0);
   const [exigirMp, setExigirMp] = useState(false);
+  const [cobrarMensalidade, setCobrarMensalidade] = useState(false);
 
   const [codigo, setCodigo] = useState('');
   const [desconto, setDesconto] = useState('');
@@ -27,8 +28,9 @@ export default function AdminScreen() {
     setCarregando(true);
     const { data: listaLojas } = await supabase.from('lojas').select(COLUNAS_LOJA).order('nome');
     const { data: saldos } = await supabase.rpc('saldos_lojas');
-    const { data: cfg } = await supabase.from('config_app').select('exigir_mp').eq('id', 1).single();
+    const { data: cfg } = await supabase.from('config_app').select('exigir_mp, cobrar_mensalidade').eq('id', 1).single();
     setExigirMp(!!cfg?.exigir_mp);
+    setCobrarMensalidade(!!cfg?.cobrar_mensalidade);
     const saldoPorLoja = Object.fromEntries((saldos || []).map((x) => [x.id, x.saldo_carteira]));
     if (listaLojas) setLojas(listaLojas.map((l) => ({ ...l, saldo_carteira: saldoPorLoja[l.id] ?? 0 })));
 
@@ -82,6 +84,16 @@ export default function AdminScreen() {
     const { error } = await supabase.from('config_app').update({ exigir_mp: valor }).eq('id', 1);
     if (error) return avisar('Erro', 'Não foi possível mudar. Tente de novo.');
     setExigirMp(valor);
+  }
+
+  async function trocarCobranca(valor) {
+    const texto = valor
+      ? 'Os planos começam a valer. Toda loja que ainda não assinou ganha 30 dias, a partir de hoje, para assinar. Depois disso, quem não pagar sai do app.'
+      : 'O app fica de graça para todas as lojas. Ninguém sai do app por falta de pagamento.';
+    if (!(await confirmar(valor ? 'Ligar a mensalidade?' : 'Deixar o app grátis?', texto, valor ? 'Ligar' : 'Deixar grátis'))) return;
+    const { error } = await supabase.rpc('ligar_cobranca_mensalidade', { p_ligar: valor });
+    if (error) return avisar('Erro', 'Não foi possível mudar. Tente de novo.');
+    setCobrarMensalidade(valor);
   }
 
   async function trocarEntrega(loja) {
@@ -147,6 +159,14 @@ export default function AdminScreen() {
           <Switch value={exigirMp} onValueChange={trocarExigirMp} />
         </View>
         <Text style={s.txt}>{exigirMp ? 'Ligado: loja sem Mercado Pago não aparece para os clientes.' : 'Desligado: bom para testes. Ligue quando começar o piloto.'}</Text>
+      </View>
+
+      <View style={s.card}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={[s.titulo, { flex: 1 }]}>Cobrar mensalidade das lojas</Text>
+          <Switch value={cobrarMensalidade} onValueChange={trocarCobranca} />
+        </View>
+        <Text style={s.txt}>{cobrarMensalidade ? 'Ligado: os planos estão valendo. Loja sem pagamento sai do app.' : 'Desligado: o app está grátis para todas as lojas.'}</Text>
       </View>
 
       <Text style={s.secao}>Cupons</Text>

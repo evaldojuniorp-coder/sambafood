@@ -12,6 +12,7 @@ import { avisar, confirmar } from '../lib/avisar';
 import { registrarAvisosLoja, desligarAvisosLoja } from '../lib/notificacoes';
 import ChatPedido from '../components/ChatPedido';
 import ComoFuncionaCobranca from '../components/ComoFuncionaCobranca';
+import MensalidadeLoja from '../components/MensalidadeLoja';
 import { abrirWhatsApp, EMAIL_SUPORTE } from '../lib/contato';
 import { COLUNAS_LOJA, LINK_ENTREGADOR, textoAdicionais, SETORES_SUGERIDOS } from '../lib/lojas';
 
@@ -618,7 +619,7 @@ export default function LojistaScreen() {
                 <Text style={s.saldo}>R$ {Math.abs(Number(loja.saldo_carteira) || 0).toFixed(2)}</Text>
                 <Text style={s.txt}>
                   {Number(loja.saldo_carteira) < 0
-                    ? `Comissão de ${String(Number(configApp?.taxa_pix_entrega ?? 3)).replace('.', ',')}% dos pedidos pagos na entrega.`
+                    ? 'Comissão de pedidos antigos, pagos na entrega antes da mensalidade.'
                     : Number(loja.saldo_carteira) > 0
                     ? 'Cupons do SambaFood usados nos seus pedidos.'
                     : 'Tudo acertado.'}
@@ -632,7 +633,9 @@ export default function LojistaScreen() {
               </View>
             )}
 
-            <ComoFuncionaCobranca config={configApp} abertoInicial={!loja} />
+            {loja && <MensalidadeLoja loja={loja} cobrancaLigada={!!configApp?.cobrar_mensalidade} onAtualizar={() => carregarLoja(userId)} />}
+
+            <ComoFuncionaCobranca abertoInicial={!loja} />
 
             <View style={s.card}>
               <Text style={s.titulo}>🏪 Dados da Loja</Text>
@@ -682,7 +685,7 @@ export default function LojistaScreen() {
                   onPress={conectarMercadoPago}
                 >
                   <Text style={s.txtBranco}>
-                    {loja.mp_conectado ? '✅ Mercado Pago Conectado (Split Ativo)' : '💳 Conectar Conta Mercado Pago'}
+                    {loja.mp_conectado ? '✅ Mercado Pago Conectado' : '💳 Conectar Conta Mercado Pago'}
                   </Text>
                 </TouchableOpacity>
               )}
