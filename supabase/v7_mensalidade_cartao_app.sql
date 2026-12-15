@@ -45,6 +45,30 @@ update public.config_app
  where id = 1;
 -- O acerto da carteira continua igual: cupom do SambaFood é devolvido ao lojista na entrega.
 
+-- 4b) Chave do admin: cobrança da mensalidade ligada ou desligada.
+--     Desligada (padrão): todas as lojas usam de graça, ninguém sai do app.
+--     Ao ligar: toda loja que ainda não assinou ganha 30 dias, contados do dia em que ligou, para assinar.
+alter table public.config_app add column if not exists cobrar_mensalidade boolean not null default false;
+alter table public.config_app add column if not exists cobranca_ligada_em timestamptz;
+
+create or replace function public.ligar_cobranca_mensalidade(p_ligar boolean)
+ returns void language plpgsql security definer set search_path to 'public'
+as $$
+begin
+  if not eh_admin() then raise exception 'Só o administrador pode mudar a cobrança'; end if;
+  update config_app
+     set cobrar_mensalidade = p_ligar,
+         cobranca_ligada_em = case when p_ligar then now() else cobranca_ligada_em end
+   where id = 1;
+  if p_ligar then
+    update lojas set teste_ate = greatest(coalesce(teste_ate, current_date), current_date + 30)
+     where mensalidade_status = 'teste';
+  end if;
+end;
+$$;
+revoke all on function public.ligar_cobranca_mensalidade(boolean) from public, anon;
+grant execute on function public.ligar_cobranca_mensalidade(boolean) to authenticated;
+
 -- 5) Faturamento do mês anterior (horário de Brasília) e plano correspondente
 create or replace function public.faturamento_mes_anterior(p_loja uuid)
  returns numeric language sql stable security definer set search_path to 'public'

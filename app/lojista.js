@@ -633,7 +633,7 @@ export default function LojistaScreen() {
               </View>
             )}
 
-            {loja && <MensalidadeLoja loja={loja} onAtualizar={() => carregarLoja(userId)} />}
+            {loja && <MensalidadeLoja loja={loja} cobrancaLigada={!!configApp?.cobrar_mensalidade} onAtualizar={() => carregarLoja(userId)} />}
 
             <ComoFuncionaCobranca abertoInicial={!loja} />
 

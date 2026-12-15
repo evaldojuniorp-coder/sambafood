@@ -8,7 +8,7 @@ import { mensalidadeEmDia } from '../lib/lojas';
 const fmt = (v) => Number(v).toFixed(2).replace('.', ',');
 const br = (d) => (d ? d.split('-').reverse().join('/') : '');
 
-export default function MensalidadeLoja({ loja, onAtualizar }) {
+export default function MensalidadeLoja({ loja, cobrancaLigada, onAtualizar }) {
   const [plano, setPlano] = useState(null);
   const [emailMp, setEmailMp] = useState('');
   const [abrindo, setAbrindo] = useState(false);
@@ -19,8 +19,18 @@ export default function MensalidadeLoja({ loja, onAtualizar }) {
   }, [loja?.plano_id]);
 
   if (!loja) return null;
+
+  if (!cobrancaLigada) {
+    return (
+      <View style={[st.card, { borderLeftColor: '#2E7D32' }]}>
+        <Text style={st.titulo}>📣 Mensalidade SambaFood</Text>
+        <Text style={[st.txt, { color: '#2E7D32', fontWeight: 'bold' }]}>🎉 Grátis por enquanto. Você não paga nada para usar o app.</Text>
+        <Text style={[st.txt, { marginTop: 6 }]}>Quando a mensalidade começar, você vai ter 30 dias para assinar, sem sair do app.</Text>
+      </View>
+    );
+  }
   const status = loja.mensalidade_status || 'teste';
-  const emDia = mensalidadeEmDia(loja);
+  const emDia = mensalidadeEmDia(loja, true);
   const cor = !emDia ? '#C62828' : status === 'atrasada' ? '#F57C00' : '#2E7D32';
 
   let situacao = '';

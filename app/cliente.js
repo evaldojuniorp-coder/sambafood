@@ -11,7 +11,7 @@ import ChatPedido from '../components/ChatPedido';
 import CartaoMercadoPago from '../components/CartaoMercadoPago';
 import { EMAIL_SUPORTE } from '../lib/contato';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { COLUNAS_LOJA, lojaVisivel, textoAdicionais, setorProduto } from '../lib/lojas';
+import { COLUNAS_LOJA, definirCobranca, lojaVisivel, textoAdicionais, setorProduto } from '../lib/lojas';
 import { registrarAvisosCliente, desligarAvisosCliente } from '../lib/notificacoes';
 import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido, comAbertaAgora } from '../lib/calculos';
 
@@ -93,6 +93,7 @@ export default function ClienteScreen() {
     const { data: cfg } = await supabase.from('config_app').select('*').eq('id', 1).single();
     if (cfg) setConfigApp(cfg);
     exigirMp.current = !!cfg?.exigir_mp;
+    definirCobranca(cfg?.cobrar_mensalidade);
 
     await carregarLojas();
     await carregarCupons();

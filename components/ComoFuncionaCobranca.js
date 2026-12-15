@@ -28,7 +28,7 @@ export default function ComoFuncionaCobranca({ abertoInicial = false }) {
         </Text>
       ) : (
         <>
-          <Text style={st.item}>• <Text style={st.b}>30 dias grátis</Text> para testar. Depois, uma mensalidade fixa pela divulgação da sua loja no SambaFood.</Text>
+          <Text style={st.item}>• <Text style={st.b}>30 dias grátis</Text> para testar (e o app está grátis para todos neste começo). Depois, uma mensalidade fixa pela divulgação da sua loja no SambaFood.</Text>
           <Text style={st.item}>• <Text style={st.b}>Sem comissão:</Text> o SambaFood não tira nada dos seus pedidos. Produtos e entrega são todos seus.</Text>
 
           <Text style={st.sub}>Planos (pelo faturamento do mês anterior no app)</Text>
