@@ -13,6 +13,7 @@ import { registrarAvisosLoja, desligarAvisosLoja } from '../lib/notificacoes';
 import ChatPedido from '../components/ChatPedido';
 import ComoFuncionaCobranca from '../components/ComoFuncionaCobranca';
 import MensalidadeLoja from '../components/MensalidadeLoja';
+import ExtratoLoja from '../components/ExtratoLoja';
 import { abrirWhatsApp, EMAIL_SUPORTE } from '../lib/contato';
 import { COLUNAS_LOJA, LINK_ENTREGADOR, textoAdicionais, SETORES_SUGERIDOS } from '../lib/lojas';
 
@@ -371,10 +372,10 @@ export default function LojistaScreen() {
   return (
     <View style={s.container}>
       <View style={s.tabs}>
-        {['pedidos', 'cardapio', 'cupons', 'contato', 'config'].map((t) => (
+        {['pedidos', 'extrato', 'cardapio', 'cupons', 'contato', 'config'].map((t) => (
           <TouchableOpacity key={t} style={[s.tab, aba === t && s.tabAtiva]} onPress={() => { setAba(t); setConversaAberta(null); setChatPedido(null); if (t === 'contato' && loja) carregarConversas(loja.id); }}>
             <Text style={[s.tabTxt, aba === t && s.tabTxtAtiva]}>
-              {{ pedidos: 'Pedidos', cardapio: 'Cardápio', cupons: 'Cupons', contato: `Contato${conversas.filter((c) => c.responder).length ? ` (${conversas.filter((c) => c.responder).length})` : ''}`, config: 'Loja' }[t]}
+              {{ pedidos: 'Pedidos', extrato: 'Extrato', cardapio: 'Cardápio', cupons: 'Cupons', contato: `Contato${conversas.filter((c) => c.responder).length ? ` (${conversas.filter((c) => c.responder).length})` : ''}`, config: 'Loja' }[t]}
             </Text>
           </TouchableOpacity>
         ))}
@@ -451,6 +452,8 @@ export default function LojistaScreen() {
             </View>
           ))
         )}
+
+        {aba === 'extrato' && <ExtratoLoja loja={loja} />}
 
         {aba === 'cupons' && (
           !loja ? <Text style={s.aviso}>Cadastre sua loja primeiro.</Text> : (
@@ -758,7 +761,7 @@ const s = StyleSheet.create({
   tabs: { flexDirection: 'row', backgroundColor: '#FFF', elevation: 2 },
   tab: { flex: 1, paddingVertical: 14, paddingHorizontal: 2, alignItems: 'center', borderBottomWidth: 3, borderBottomColor: 'transparent' },
   tabAtiva: { borderBottomColor: '#EA1D2C' },
-  tabTxt: { fontWeight: '600', color: '#666', fontSize: 12, textAlign: 'center' },
+  tabTxt: { fontWeight: '600', color: '#666', fontSize: 11, textAlign: 'center' },
   tabTxtAtiva: { color: '#EA1D2C', fontWeight: 'bold' },
   scroll: { padding: 16, paddingBottom: 40 },
   aviso: { textAlign: 'center', marginTop: 40, color: '#666', fontSize: 16 },
