@@ -175,7 +175,7 @@ export default function AdminScreen() {
             <Text style={{ fontSize: 18, fontWeight: 'bold', color: saldo > 0 ? '#C62828' : saldo < 0 ? '#2E7D32' : '#555', marginVertical: 6 }}>
               {saldo > 0 ? `Você paga R$ ${saldo.toFixed(2)} à loja` : saldo < 0 ? `A loja te paga R$ ${Math.abs(saldo).toFixed(2)}` : 'Tudo acertado'}
             </Text>
-            <Text style={s.txt}>{saldo > 0 ? 'Cupons do SambaFood usados nos pedidos dela.' : saldo < 0 ? 'Comissão de 5% dos pedidos pagos na entrega.' : ''}</Text>
+            <Text style={s.txt}>{saldo > 0 ? 'Cupons do SambaFood usados nos pedidos dela.' : saldo < 0 ? 'Comissão dos pedidos pagos na entrega.' : ''}</Text>
             {saldo !== 0 && (
               <TouchableOpacity style={s.btnZerar} onPress={() => registrarAcerto(l)}>
                 <Text style={s.txtBranco}>Pix feito — marcar como pago</Text>

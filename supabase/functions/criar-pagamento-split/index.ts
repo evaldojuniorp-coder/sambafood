@@ -32,18 +32,19 @@ Deno.serve(async (req) => {
 
     const total = Number(pedido.total_cliente);
     // Regra do SambaFood:
-    // - Comissão de 5% só sobre os produtos.
+    // - Comissão (config_app: taxa_pix_entrega / taxa_cartao_online) só sobre os produtos.
     // - No cartão o cliente paga R$ 1 de conveniência, que é do app.
     // - Cupom do SambaFood sai da parte do app; cupom criado pela loja sai da parte da loja.
     // - Entrega é da loja. O MP cobra a taxa dele do lojista sobre o total:
     //   a parte da taxa sobre a ENTREGA fica com o lojista; a parte sobre o resto
     //   o app devolve (descontando da nossa taxa).
-    const { data: cfg } = await admin.from('config_app').select('taxa_mp_pix_percent, taxa_mp_cartao_percent').eq('id', 1).single();
+    //   Se config_app.repassar_taxa_mp = true (padrão desde a v6), a taxa do MP fica toda com o lojista.
+    const { data: cfg } = await admin.from('config_app').select('taxa_mp_pix_percent, taxa_mp_cartao_percent, repassar_taxa_mp').eq('id', 1).single();
     const percMP = pedido.metodo_pagamento === 'pix_online'
       ? Number(cfg?.taxa_mp_pix_percent ?? 0.99)
       : Number(cfg?.taxa_mp_cartao_percent ?? 4.98);
     const baseSemEntrega = Math.max(0, total - Number(pedido.valor_entrega || 0));
-    const taxaMP = Number(((baseSemEntrega * percMP) / 100).toFixed(2));
+    const taxaMP = cfg?.repassar_taxa_mp === false ? Number(((baseSemEntrega * percMP) / 100).toFixed(2)) : 0;
     const cupomApp = pedido.cupom_pago_por === 'loja' ? 0 : Number(pedido.desconto_cupom || 0);
     // Se o resultado for negativo, fica 0 (o MP não aceita taxa negativa); a diferença vai pra carteira.
     const taxaApp = Math.max(0, Number((Number(pedido.comissao_app) + Number(pedido.taxa_conveniencia || 0) - cupomApp - taxaMP).toFixed(2)));
