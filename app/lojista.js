@@ -12,7 +12,7 @@ import { avisar, confirmar } from '../lib/avisar';
 import { registrarAvisosLoja, desligarAvisosLoja } from '../lib/notificacoes';
 import ChatPedido from '../components/ChatPedido';
 import { abrirWhatsApp, EMAIL_SUPORTE } from '../lib/contato';
-import { COLUNAS_LOJA, LINK_ENTREGADOR } from '../lib/lojas';
+import { COLUNAS_LOJA, LINK_ENTREGADOR, textoAdicionais, SETORES_SUGERIDOS } from '../lib/lojas';
 
 const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const HORARIOS_PADRAO = Object.fromEntries(DIAS.map((_, i) => [String(i), { abre: '18:00', fecha: '23:00', fechado: false }]));
@@ -318,7 +318,7 @@ export default function LojistaScreen() {
     const rastreio = `${LINK_ENTREGADOR}?token=${p.token_entregador}`;
     const itens = (p.pedido_itens || []).map((i) => {
       let l = `• ${i.quantidade}x ${i.nome_produto}`;
-      if ((i.adicionais || []).length) l += ` (+ ${i.adicionais.map((a) => a.nome).join(', ')})`;
+      if ((i.adicionais || []).length) l += ` (+ ${textoAdicionais(i.adicionais)})`;
       if (i.observacao) l += ` — ${i.observacao}`;
       return l;
     }).join('\n');
@@ -410,7 +410,7 @@ export default function LojistaScreen() {
                 {p.pedido_itens?.map((i) => (
                   <View key={i.id}>
                     <Text style={s.txt}>{i.quantidade}x {i.nome_produto} (R$ {Number(i.preco_unitario).toFixed(2)})</Text>
-                    {(i.adicionais || []).length > 0 && <Text style={[s.txt, { marginTop: 0 }]}>   + {i.adicionais.map((a) => a.nome).join(', ')}</Text>}
+                    {(i.adicionais || []).length > 0 && <Text style={[s.txt, { marginTop: 0 }]}>   + {textoAdicionais(i.adicionais)}</Text>}
                     {i.observacao ? <Text style={[s.txt, { marginTop: 0, fontWeight: 'bold', color: '#C62828' }]}>   📝 {i.observacao}</Text> : null}
                   </View>
                 ))}
@@ -520,8 +520,17 @@ export default function LojistaScreen() {
                 <TextInput style={s.input} placeholder="Descrição" value={prodDesc} onChangeText={setProdDesc} />
                 <View style={s.rowGap}>
                   <TextInput style={[s.input, { flex: 1 }]} placeholder="Preço (ex: 25.00)" keyboardType="decimal-pad" value={prodPreco} onChangeText={setProdPreco} />
-                  <TextInput style={[s.input, { flex: 1 }]} placeholder="Categoria" value={prodCategoria} onChangeText={setProdCategoria} />
+                  <TextInput style={[s.input, { flex: 1 }]} placeholder="Setor (ex.: Bebidas)" value={prodCategoria} onChangeText={setProdCategoria} />
                 </View>
+                <Text style={[s.txt, { marginBottom: 6 }]}>Setor no cardápio (o cliente vê a loja separada por setores):</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }} contentContainerStyle={{ gap: 6 }}>
+                  {SETORES_SUGERIDOS.map((st) => (
+                    <TouchableOpacity key={st} onPress={() => setProdCategoria(st)}
+                      style={{ paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: prodCategoria === st ? '#EA1D2C' : '#CCC', backgroundColor: prodCategoria === st ? '#EA1D2C' : '#FFF' }}>
+                      <Text style={{ color: prodCategoria === st ? '#FFF' : '#333', fontWeight: '600' }}>{st}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
                 <View style={[s.rowGap, { alignItems: 'center', marginBottom: 8 }]}>
                   {prodImagem ? <Image source={{ uri: prodImagem }} style={s.fotoForm} /> : <View style={[s.fotoForm, s.fotoVazia]}><Text style={s.txt}>Sem foto</Text></View>}
                   <View style={{ flex: 1, gap: 8 }}>

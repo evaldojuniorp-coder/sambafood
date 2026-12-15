@@ -9,7 +9,8 @@ import { supabase } from '../lib/supabase';
 import { avisar, confirmar } from '../lib/avisar';
 import ChatPedido from '../components/ChatPedido';
 import { EMAIL_SUPORTE } from '../lib/contato';
-import { COLUNAS_LOJA, lojaVisivel } from '../lib/lojas';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { COLUNAS_LOJA, lojaVisivel, textoAdicionais, setorProduto } from '../lib/lojas';
 import { registrarAvisosCliente, desligarAvisosCliente } from '../lib/notificacoes';
 import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido, comAbertaAgora } from '../lib/calculos';
 
@@ -45,7 +46,10 @@ export default function ClienteScreen() {
   const [carrinho, setCarrinho] = useState([]);
   const [adicionaisPorProduto, setAdicionaisPorProduto] = useState({}); // produto_id -> [adicionais]
   const [modalProd, setModalProd] = useState(null);
-  const [selAdicionais, setSelAdicionais] = useState([]);
+  const [selAdicionais, setSelAdicionais] = useState({}); // adicional_id -> quantidade
+  const [setorAtivo, setSetorAtivo] = useState('Todos');
+  const [vistoChat, setVistoChat] = useState({}); // pedido_id -> última vez que o cliente abriu a conversa
+  const ordemSorteio = useRef({}); // loja_id -> número sorteado (ordem aleatória, fixa enquanto o app está aberto)
   const [obsItem, setObsItem] = useState('');
 
   // Endereço, GPS, Cupom e Pagamento
@@ -108,7 +112,10 @@ export default function ClienteScreen() {
       { event: 'INSERT', schema: 'public', table: 'mensagens_pedido' },
       (ev) => {
         const quem = ev.new?.autor_tipo;
-        if (quem && quem !== 'cliente') avisar(quem === 'entregador' ? '💬 Mensagem do motoboy' : '💬 Mensagem da loja', `${ev.new.texto || ''}\n\nVeja em "Meus Pedidos" > Entrar em contato com a loja.`);
+        if (quem && quem !== 'cliente') {
+          carregarMeusPedidos(uid);
+          avisar(quem === 'entregador' ? '💬 Mensagem do motoboy' : '💬 Mensagem da loja', `${ev.new.texto || ''}\n\nVeja em "Meus Pedidos" > Entrar em contato com a loja.`);
+        }
       }
     ).subscribe();
   }
@@ -161,7 +168,7 @@ export default function ClienteScreen() {
         .or(`nome.ilike.${termo},descricao.ilike.${termo},categoria.ilike.${termo}`).limit(40),
     ]);
     if (ultimaBusca.current !== t) return; // chegou resposta de uma busca antiga
-    const lojasRes = (ls || []).filter((l) => lojaVisivel(l, exigirMp.current)).map(comAbertaAgora).sort((a, b) => Number(b.aberta) - Number(a.aberta) || a.nome.localeCompare(b.nome));
+    let lojasRes = (ls || []).filter((l) => lojaVisivel(l, exigirMp.current)).map(comAbertaAgora); ordenarLojas(lojasRes);
     const produtosRes = (ps || []).filter((p) => lojaVisivel(p.lojas, exigirMp.current)).map((p) => ({ ...p, lojas: comAbertaAgora(p.lojas) }))
       .sort((a, b) => Number(b.lojas.aberta) - Number(a.lojas.aberta) || Number(a.preco) - Number(b.preco));
     setResultado({ lojas: lojasRes, produtos: produtosRes });
@@ -192,15 +199,25 @@ export default function ClienteScreen() {
   }
 
 
+  // Abertas primeiro; entre elas, ordem sorteada (ninguém fica sempre no topo)
+  function sorteio(id) {
+    if (ordemSorteio.current[id] === undefined) ordemSorteio.current[id] = Math.random();
+    return ordemSorteio.current[id];
+  }
+  function ordenarLojas(lista) {
+    return lista.sort((a, b) => Number(b.aberta) - Number(a.aberta) || sorteio(a.id) - sorteio(b.id));
+  }
+
   async function carregarLojas() {
     const { data } = await supabase.from('lojas').select(COLUNAS_LOJA).eq('ativa', true);
-    if (data) setLojas(data.filter((l) => lojaVisivel(l, exigirMp.current)).map(comAbertaAgora).sort((a, b) => Number(b.aberta) - Number(a.aberta)));
+    if (data) setLojas(ordenarLojas(data.filter((l) => lojaVisivel(l, exigirMp.current)).map(comAbertaAgora)));
   }
 
   async function abrirLoja(loja) {
     setLojaSelecionada(loja);
     setCarrinho([]);
     setCupomAplicado(null);
+    setSetorAtivo('Todos');
     setMetodoPagamento(loja.mp_conectado ? 'pix_online' : 'entrega');
     const { data } = await supabase.from('produtos').select('*').eq('loja_id', loja.id).eq('disponivel', true);
     if (data) setProdutos(data);
@@ -213,18 +230,18 @@ export default function ClienteScreen() {
   // Abre a telinha do produto: adicionais + observação (ex.: sem cebola)
   function adicionarAoCarrinho(prod) {
     setModalProd(prod);
-    setSelAdicionais([]);
+    setSelAdicionais({});
     setObsItem('');
   }
 
   function confirmarItem() {
     const prod = modalProd;
     const adds = (adicionaisPorProduto[prod.id] || [])
-      .filter((a) => selAdicionais.includes(a.id))
-      .map((a) => ({ id: a.id, nome: a.nome, preco: Number(a.preco) }));
+      .filter((a) => (selAdicionais[a.id] || 0) > 0)
+      .map((a) => ({ id: a.id, nome: a.nome, preco: Number(a.preco), qtd: selAdicionais[a.id] }));
     const obs = obsItem.trim();
-    const chave = `${prod.id}|${adds.map((a) => a.id).sort().join(',')}|${obs}`;
-    const preco = Number(prod.preco) + adds.reduce((acc, a) => acc + a.preco, 0);
+    const chave = `${prod.id}|${adds.map((a) => `${a.id}x${a.qtd}`).sort().join(',')}|${obs}`;
+    const preco = Number(prod.preco) + adds.reduce((acc, a) => acc + a.preco * a.qtd, 0);
     setCarrinho((prev) => {
       if (prev.find((i) => i.chave === chave)) return prev.map((i) => (i.chave === chave ? { ...i, qtd: i.qtd + 1 } : i));
       return [...prev, { ...prod, chave, preco, adicionais: adds, observacao: obs, qtd: 1 }];
@@ -284,10 +301,14 @@ export default function ClienteScreen() {
   async function carregarMeusPedidos(uid) {
     const { data } = await supabase
       .from('pedidos')
-      .select('*, lojas(nome), pedido_itens(*)')
+      .select('*, lojas(nome), pedido_itens(*), mensagens_pedido(autor_tipo, criado_em)')
       .eq('cliente_id', uid)
       .order('criado_em', { ascending: false });
     if (data) setMeusPedidos(data);
+    try {
+      const salvo = JSON.parse((await AsyncStorage.getItem(`chat_visto_${uid}`)) || '{}');
+      setVistoChat(salvo);
+    } catch (e) { /* sem problema: só não marca como lidas */ }
   }
 
 
@@ -377,7 +398,9 @@ export default function ClienteScreen() {
       if (m.includes('retirada')) return avisar('Retirada indisponível', 'Esta loja não aceita mais retirada no local. Escolha entrega.');
       if (m.includes('cupom')) { setCupomAplicado(null); return avisar('Problema com o cupom', error.message + '. O cupom foi retirado; tente finalizar de novo.'); }
       if (m.includes('fetch') || m.includes('network')) return avisar('Sem conexão', 'Verifique sua internet e tente de novo.');
-      return avisar('Não foi possível fazer o pedido', 'Saia da conta, entre de novo e tente outra vez. Se continuar, fale com o suporte.');
+      if (m.includes('loja')) return avisar('Loja indisponível', error.message);
+      if (m.includes('row-level') || m.includes('jwt') || m.includes('permission')) return avisar('Sessão expirada', 'Saia da conta, entre de novo e tente outra vez.');
+      return avisar('Não foi possível fazer o pedido', `Tente de novo. Se continuar, mande um print desta mensagem para o suporte.\n\nDetalhe: ${error.message || error.code || 'desconhecido'}`);
     }
 
     const itensInsert = carrinho.map((i) => ({
@@ -389,7 +412,11 @@ export default function ClienteScreen() {
       adicionais: i.adicionais || [],
       observacao: i.observacao || null,
     }));
-    await supabase.from('pedido_itens').insert(itensInsert);
+    const { error: erroItens } = await supabase.from('pedido_itens').insert(itensInsert);
+    if (erroItens) {
+      await supabase.from('pedidos').update({ status: 'cancelado' }).eq('id', pedidoCriado.id);
+      return avisar('Não foi possível fazer o pedido', `Os itens não foram salvos. Tente de novo.\n\nDetalhe: ${erroItens.message || erroItens.code}`);
+    }
     if (metodoPagamento !== 'entrega') {
       const { data: pgto, error: erroPgto } = await supabase.functions.invoke('criar-pagamento-split', {
         body: { pedidoId: pedidoCriado.id },
@@ -426,6 +453,22 @@ export default function ClienteScreen() {
 
   if (carregando) return <View style={s.centro}><ActivityIndicator size="large" color="#EA1D2C" /></View>;
 
+  // Setores da loja aberta, na ordem em que o dono cadastrou (Outros por último)
+  const setores = [...new Set(produtos.map(setorProduto))].sort((a, b) => (a === 'Outros') - (b === 'Outros'));
+
+  // Mensagens novas da loja/motoboy que o cliente ainda não abriu
+  function naoLidas(p) {
+    const visto = vistoChat[p.id] ? new Date(vistoChat[p.id]) : null;
+    return (p.mensagens_pedido || []).filter((m) => m.autor_tipo !== 'cliente' && (!visto || new Date(m.criado_em) > visto)).length;
+  }
+  const totalNaoLidas = meusPedidos.reduce((acc, p) => acc + naoLidas(p), 0);
+  async function abrirChat(p) {
+    setChatPedido(p);
+    const novo = { ...vistoChat, [p.id]: new Date().toISOString() };
+    setVistoChat(novo);
+    try { await AsyncStorage.setItem(`chat_visto_${userId}`, JSON.stringify(novo)); } catch (e) { /* ok */ }
+  }
+
   // Cálculos dinâmicos para exibir no resumo do carrinho
   const subtotalAtual = carrinho.reduce((acc, i) => acc + Number(i.preco) * i.qtd, 0);
   const retiradaAtual = tipoEntrega === 'retirada' && !!lojaSelecionada?.aceita_retirada;
@@ -448,7 +491,7 @@ export default function ClienteScreen() {
           <Text style={[s.tabTxt, aba === 'lojas' && s.tabTxtAtiva]}>Lojas</Text>
         </TouchableOpacity>
         <TouchableOpacity style={[s.tab, aba === 'pedidos' && s.tabAtiva]} onPress={() => { setAba('pedidos'); setChatPedido(null); }}>
-          <Text style={[s.tabTxt, aba === 'pedidos' && s.tabTxtAtiva]}>Meus Pedidos</Text>
+          <Text style={[s.tabTxt, aba === 'pedidos' && s.tabTxtAtiva]}>Meus Pedidos{totalNaoLidas > 0 ? ` 🔴${totalNaoLidas}` : ''}</Text>
         </TouchableOpacity>
         <TouchableOpacity style={[s.tab, aba === 'conta' && s.tabAtiva]} onPress={() => setAba('conta')}>
           <Text style={[s.tabTxt, aba === 'conta' && s.tabTxtAtiva]}>Minha Conta</Text>
@@ -546,7 +589,20 @@ export default function ClienteScreen() {
               </TouchableOpacity>
             ))}
 
-            {produtos.map((prod) => {
+            {setores.length > 1 && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }} contentContainerStyle={{ gap: 8 }}>
+                {['Todos', ...setores].map((st) => (
+                  <TouchableOpacity key={st} style={[s.chipSetor, setorAtivo === st && s.chipSetorAtivo]} onPress={() => setSetorAtivo(st)}>
+                    <Text style={setorAtivo === st ? s.txtBranco : s.txtEscuro}>{st}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
+
+            {setores.filter((st) => setorAtivo === 'Todos' || setorAtivo === st).map((st) => (
+              <View key={st}>
+                {setores.length > 1 && <Text style={s.tituloSetor}>{st}</Text>}
+            {produtos.filter((prod) => setorProduto(prod) === st).map((prod) => {
               const qtdNoCarrinho = carrinho.filter((i) => i.id === prod.id).reduce((acc, i) => acc + i.qtd, 0);
               const noCarrinho = qtdNoCarrinho > 0 ? { qtd: qtdNoCarrinho } : null;
               return (
@@ -575,6 +631,8 @@ export default function ClienteScreen() {
                 </View>
               );
             })}
+              </View>
+            ))}
 
             {carrinho.length > 0 && (
               <View style={[s.card, { borderTopWidth: 4, borderTopColor: '#EA1D2C' }]}>
@@ -583,7 +641,7 @@ export default function ClienteScreen() {
                   <View key={i.chave} style={[s.rowBetween, { marginTop: 8, alignItems: 'center' }]}>
                     <View style={{ flex: 1 }}>
                       <Text style={[s.txt, { fontWeight: 'bold', marginTop: 0 }]}>{i.qtd}x {i.nome} — R$ {(i.preco * i.qtd).toFixed(2)}</Text>
-                      {(i.adicionais || []).length > 0 && <Text style={s.txt}>+ {i.adicionais.map((a) => a.nome).join(', ')}</Text>}
+                      {(i.adicionais || []).length > 0 && <Text style={s.txt}>+ {textoAdicionais(i.adicionais)}</Text>}
                       {i.observacao ? <Text style={s.txt}>📝 {i.observacao}</Text> : null}
                     </View>
                     <View style={s.rowGap}>
@@ -674,7 +732,7 @@ export default function ClienteScreen() {
             pedidoId={chatPedido.id}
             quem="cliente"
             titulo={`Conversa com ${chatPedido.lojas?.nome || 'a loja'} • Pedido #${chatPedido.id.slice(0, 6).toUpperCase()}`}
-            onVoltar={() => setChatPedido(null)}
+            onVoltar={() => { abrirChat(chatPedido).then(() => setChatPedido(null)); }}
             fechado={chatPedido.status === 'cancelado'}
           />
         )}
@@ -734,7 +792,7 @@ export default function ClienteScreen() {
                   {(p.pedido_itens || []).map((i) => (
                     <View key={i.id}>
                       <Text style={s.txt}>{i.quantidade}x {i.nome_produto} — R$ {(Number(i.preco_unitario) * i.quantidade).toFixed(2)}</Text>
-                      {(i.adicionais || []).length > 0 && <Text style={[s.txt, { marginTop: 0 }]}>   + {i.adicionais.map((a) => a.nome).join(', ')}</Text>}
+                      {(i.adicionais || []).length > 0 && <Text style={[s.txt, { marginTop: 0 }]}>   + {textoAdicionais(i.adicionais)}</Text>}
                       {i.observacao ? <Text style={[s.txt, { marginTop: 0 }]}>   📝 {i.observacao}</Text> : null}
                     </View>
                   ))}
@@ -782,8 +840,8 @@ export default function ClienteScreen() {
   )}
 
               {!['aguardando_pagamento', 'cancelado'].includes(p.status) && (
-                <TouchableOpacity style={[s.btnGps, { backgroundColor: '#F57C00', marginTop: 8 }]} onPress={() => setChatPedido(p)}>
-                  <Text style={s.txtBranco}>💬 Entrar em contato com a loja</Text>
+                <TouchableOpacity style={[s.btnGps, { backgroundColor: '#F57C00', marginTop: 8 }]} onPress={() => abrirChat(p)}>
+                  <Text style={s.txtBranco}>💬 Entrar em contato com a loja{naoLidas(p) > 0 ? `  •  ${naoLidas(p)} ${naoLidas(p) > 1 ? 'mensagens novas' : 'mensagem nova'}` : ''}</Text>
                 </TouchableOpacity>
               )}
 
@@ -811,20 +869,31 @@ export default function ClienteScreen() {
                   <Text style={[s.txt, { fontWeight: 'bold', marginTop: 12 }]}>Adicionais:</Text>
                 )}
                 {(adicionaisPorProduto[modalProd.id] || []).map((a) => {
-                  const marcado = selAdicionais.includes(a.id);
+                  const q = selAdicionais[a.id] || 0;
+                  const mudar = (d) => setSelAdicionais((p) => ({ ...p, [a.id]: Math.max(0, Math.min(10, (p[a.id] || 0) + d)) }));
                   return (
-                    <TouchableOpacity key={a.id} style={[s.rowBetween, { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#EEE' }]}
-                      onPress={() => setSelAdicionais((p) => (marcado ? p.filter((x) => x !== a.id) : [...p, a.id]))}>
-                      <Text style={s.txtEscuro}>{marcado ? '☑️' : '⬜'} {a.nome}</Text>
-                      <Text style={s.txtEscuro}>+ R$ {Number(a.preco).toFixed(2)}</Text>
-                    </TouchableOpacity>
+                    <View key={a.id} style={[s.rowBetween, { paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#EEE', alignItems: 'center' }]}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={s.txtEscuro}>{a.nome}</Text>
+                        <Text style={s.txt}>+ R$ {Number(a.preco).toFixed(2)} cada</Text>
+                      </View>
+                      <View style={s.rowGap}>
+                        {q > 0 && (
+                          <>
+                            <TouchableOpacity style={s.btnQtd} onPress={() => mudar(-1)}><Text style={s.txtBranco}>-</Text></TouchableOpacity>
+                            <Text style={{ fontWeight: 'bold', alignSelf: 'center', minWidth: 16, textAlign: 'center' }}>{q}</Text>
+                          </>
+                        )}
+                        <TouchableOpacity style={s.btnQtd} onPress={() => mudar(1)}><Text style={s.txtBranco}>+</Text></TouchableOpacity>
+                      </View>
+                    </View>
                   );
                 })}
                 <Text style={[s.txt, { fontWeight: 'bold', marginTop: 12 }]}>Observação:</Text>
                 <TextInput style={s.input} placeholder="Ex.: sem cebola, ponto da carne..." value={obsItem} onChangeText={setObsItem} maxLength={140} />
                 <TouchableOpacity style={s.btnPrincipal} onPress={confirmarItem}>
                   <Text style={s.txtBranco}>
-                    Adicionar • R$ {(Number(modalProd.preco) + (adicionaisPorProduto[modalProd.id] || []).filter((a) => selAdicionais.includes(a.id)).reduce((acc, a) => acc + Number(a.preco), 0)).toFixed(2)}
+                    Adicionar • R$ {(Number(modalProd.preco) + (adicionaisPorProduto[modalProd.id] || []).reduce((acc, a) => acc + Number(a.preco) * (selAdicionais[a.id] || 0), 0)).toFixed(2)}
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={{ padding: 12, alignItems: 'center' }} onPress={() => setModalProd(null)}>
@@ -863,6 +932,9 @@ const s = StyleSheet.create({
   btnGps: { backgroundColor: '#1E88E5', padding: 12, borderRadius: 8, alignItems: 'center', marginTop: 8 },
   btnCupom: { backgroundColor: '#333', paddingHorizontal: 16, paddingVertical: 13, borderRadius: 8, marginTop: 10 },
   btnPag: { flex: 1, padding: 10, borderRadius: 8, borderWidth: 1, borderColor: '#CCC', alignItems: 'center', marginTop: 6 },
+  chipSetor: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, borderColor: '#CCC', backgroundColor: '#FFF' },
+  chipSetorAtivo: { backgroundColor: '#EA1D2C', borderColor: '#EA1D2C' },
+  tituloSetor: { fontSize: 17, fontWeight: 'bold', color: '#222', marginTop: 6, marginBottom: 8 },
   btnPagAtivo: { backgroundColor: '#EA1D2C', borderColor: '#EA1D2C' },
   resumoBox: { backgroundColor: '#F9F9F9', padding: 12, borderRadius: 8, marginTop: 12 },
   totalTxt: { fontSize: 18, fontWeight: 'bold', color: '#222', marginTop: 6 },
