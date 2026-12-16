@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Peça pelo SambaFood</title>
+<meta property="og:title" content="Peça pelo SambaFood">
+<meta property="og:description" content="Delivery das lojas do bairro. Toque para abrir a loja no app.">
+<style>
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;background:#F5F5F5;color:#222}
+  .topo{background:#EA1D2C;color:#fff;text-align:center;padding:28px 20px 22px}
+  .topo h1{margin:0;font-size:28px;letter-spacing:.5px}
+  .topo p{margin:6px 0 0;opacity:.9}
+  .box{max-width:520px;margin:0 auto;padding:20px}
+  .card{background:#fff;border-radius:12px;padding:18px;margin-top:-8px;text-align:center;box-shadow:0 2px 6px rgba(0,0,0,.08)}
+  .logo{width:84px;height:84px;border-radius:16px;object-fit:cover;display:none;margin:0 auto 10px}
+  h2{margin:4px 0;font-size:22px}
+  .sub{color:#666;margin:4px 0 0}
+  .btn{display:block;width:100%;box-sizing:border-box;border:0;border-radius:12px;padding:16px;margin:14px 0 0;font-size:17px;font-weight:bold;color:#fff;text-align:center;text-decoration:none;cursor:pointer}
+  .vermelho{background:#EA1D2C}.escuro{background:#333}
+  .dica{color:#666;font-size:14px;line-height:1.5;margin-top:16px}
+</style>
+</head>
+<body>
+<div class="topo">
+  <h1>🍔 SambaFood</h1>
+  <p>Delivery das lojas do bairro</p>
+</div>
+<div class="box">
+  <div class="card">
+    <img id="logo" class="logo" alt="">
+    <h2 id="nome">Peça pelo SambaFood</h2>
+    <p id="sub" class="sub">Abrindo a loja no app...</p>
+    <a id="abrirApp" class="btn vermelho" href="#">Abrir no app</a>
+    <a id="baixarApp" class="btn escuro" href="#" style="display:none">Baixar o app</a>
+    <p class="dica">Abriu pelo Instagram ou WhatsApp e nada aconteceu? Toque nos três pontinhos e escolha <b>“Abrir no navegador”</b>, depois toque em <b>Abrir no app</b>.</p>
+  </div>
+</div>
+
+<script>
+// Link para baixar o app. TODO: colocar aqui o link do APK ou da Play Store
+// (ex.: https://play.google.com/store/apps/details?id=com.sambafood.app). Vazio = botão escondido.
+var LINK_BAIXAR_APP = '';
+
+(function () {
+  var URL_SB = 'https://jpitwlosmrvkgdlveawt.supabase.co';
+  var CHAVE = 'sb_publishable_o8dLqwOY3-58tFZrJJC3Yg_NeYbm0xs';
+  var params = new URLSearchParams(location.search);
+  var id = params.get('id') || '';
+  var valido = /^[0-9a-fA-F-]{36}$/.test(id);
+
+  if (LINK_BAIXAR_APP) {
+    var baixar = document.getElementById('baixarApp');
+    baixar.href = LINK_BAIXAR_APP;
+    baixar.style.display = 'block';
+  }
+
+  if (!valido) {
+    document.getElementById('sub').textContent = 'Link incompleto. Peça para a loja mandar o link de novo.';
+    document.getElementById('abrirApp').href = 'sambafood://cliente';
+    return;
+  }
+
+  // Abre o app na loja (no Android usa intent; se o app não estiver instalado, volta para esta página)
+  var appLink = 'sambafood://cliente?loja=' + id;
+  if (/android/i.test(navigator.userAgent)) {
+    var volta = location.origin + location.pathname + '?id=' + id + '&app=0';
+    appLink = 'intent://cliente?loja=' + id + '#Intent;scheme=sambafood;package=com.sambafood.app;' +
+      'S.browser_fallback_url=' + encodeURIComponent(volta) + ';end';
+  }
+  document.getElementById('abrirApp').href = appLink;
+
+  // Tenta abrir sozinho uma vez (não repete se já voltou sem o app)
+  if (params.get('app') !== '0') {
+    setTimeout(function () { location.href = appLink; }, 400);
+  }
+  setTimeout(function () {
+    document.getElementById('sub').textContent = 'Toque em “Abrir no app” para ver o cardápio e pedir.';
+  }, 2500);
+
+  // Nome e logo da loja (leitura pública)
+  fetch(URL_SB + '/rest/v1/lojas?select=nome,logo_url,categoria&id=eq.' + id, {
+    headers: { 'apikey': CHAVE }
+  }).then(function (r) { return r.ok ? r.json() : []; }).then(function (lista) {
+    var l = lista && lista[0];
+    if (!l) return;
+    document.getElementById('nome').textContent = l.nome;
+    document.title = 'Peça na ' + l.nome + ' pelo SambaFood';
+    if (l.logo_url) {
+      var img = document.getElementById('logo');
+      img.src = l.logo_url; img.alt = l.nome; img.style.display = 'block';
+    }
+  }).catch(function () {});
+})();
+</script>
+</body>
+</html>
