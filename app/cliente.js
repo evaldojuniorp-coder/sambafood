@@ -9,6 +9,7 @@ import { supabase } from '../lib/supabase';
 import { avisar, confirmar } from '../lib/avisar';
 import ChatPedido from '../components/ChatPedido';
 import CartaoMercadoPago from '../components/CartaoMercadoPago';
+import MapaEntregador from '../components/MapaEntregador';
 import { EMAIL_SUPORTE } from '../lib/contato';
 import { CHAVE_LOJA_PENDENTE } from '../lib/links';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -395,7 +396,7 @@ export default function ClienteScreen() {
   async function carregarMeusPedidos(uid) {
     const { data } = await supabase
       .from('pedidos')
-      .select('*, lojas(nome), pedido_itens(*), mensagens_pedido(autor_tipo, criado_em)')
+      .select('*, lojas(nome, latitude, longitude), pedido_itens(*), mensagens_pedido(autor_tipo, criado_em)')
       .eq('cliente_id', uid)
       .order('criado_em', { ascending: false });
     if (data) setMeusPedidos(data);
@@ -979,12 +980,24 @@ export default function ClienteScreen() {
                 </TouchableOpacity>
               )}
 
+              {p.status === 'saiu_entrega' && p.tipo_entrega !== 'retirada' && p.entregador_lat && p.entregador_lng && (
+                <MapaEntregador
+                  key={`mapa-${p.id}`}
+                  pedidoId={p.id}
+                  lat={p.entregador_lat}
+                  lng={p.entregador_lng}
+                  lojaLat={p.lojas?.latitude}
+                  lojaLng={p.lojas?.longitude}
+                  clienteLat={p.cliente_lat}
+                  clienteLng={p.cliente_lng}
+                />
+              )}
               {p.status === 'saiu_entrega' && p.entregador_lat && (
                 <TouchableOpacity
                   style={[s.btnGps, { marginTop: 8 }]}
                   onPress={() => Linking.openURL('https://www.google.com/maps?q=' + p.entregador_lat + ',' + p.entregador_lng)}
                 >
-                  <Text style={s.txtBranco}>🛵 Ver Entregador no Mapa ao Vivo</Text>
+                  <Text style={s.txtBranco}>🗺️ Abrir no Google Maps</Text>
                 </TouchableOpacity>
               )}
             </View>
