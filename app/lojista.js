@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
-  ScrollView, Alert, ActivityIndicator, Linking, Switch, Image,
+  ScrollView, Alert, ActivityIndicator, Linking, Switch, Image, Share, Clipboard,
 } from 'react-native';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
@@ -16,6 +16,7 @@ import MensalidadeLoja from '../components/MensalidadeLoja';
 import ExtratoLoja from '../components/ExtratoLoja';
 import { abrirWhatsApp, EMAIL_SUPORTE } from '../lib/contato';
 import { COLUNAS_LOJA, LINK_ENTREGADOR, textoAdicionais, SETORES_SUGERIDOS } from '../lib/lojas';
+import { linkDaLoja } from '../lib/links';
 
 const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const HORARIOS_PADRAO = Object.fromEntries(DIAS.map((_, i) => [String(i), { abre: '18:00', fecha: '23:00', fechado: false }]));
@@ -638,6 +639,22 @@ export default function LojistaScreen() {
             )}
 
             {loja && <MensalidadeLoja loja={loja} cobrancaLigada={!!configApp?.cobrar_mensalidade} onAtualizar={() => carregarLoja(userId)} />}
+
+            {loja && (
+              <View style={[s.card, { borderLeftWidth: 5, borderLeftColor: '#EA1D2C' }]}>
+                <Text style={s.titulo}>🔗 Link da sua loja</Text>
+                <Text style={s.txt}>Mande no WhatsApp, no Instagram e no status. Quem toca abre o SambaFood direto no seu cardápio.</Text>
+                <Text selectable style={[s.txt, { marginTop: 8, color: '#1E88E5', fontWeight: 'bold' }]}>{linkDaLoja(loja.id)}</Text>
+                <View style={[s.rowGap, { marginTop: 10 }]}>
+                  <TouchableOpacity style={[s.btnPeq, { flex: 1, alignItems: 'center', paddingVertical: 12, backgroundColor: '#25D366' }]} onPress={() => Share.share({ message: `Peça na ${loja.nome} pelo SambaFood: ${linkDaLoja(loja.id)}` }).catch(() => {})}>
+                    <Text style={s.txtBranco}>📤 Compartilhar link</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[s.btnPeq, { flex: 1, alignItems: 'center', paddingVertical: 12, backgroundColor: '#333' }]} onPress={() => { Clipboard.setString(linkDaLoja(loja.id)); avisar('Link copiado!', 'Cole no WhatsApp, no Instagram ou onde quiser.'); }}>
+                    <Text style={s.txtBranco}>📋 Copiar link</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
 
             <ComoFuncionaCobranca abertoInicial={!loja} />
 

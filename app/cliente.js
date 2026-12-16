@@ -4,12 +4,13 @@ import {
   ScrollView, Alert, ActivityIndicator, Linking, Clipboard, Image, Modal,
 } from 'react-native';
 import * as Location from 'expo-location';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { avisar, confirmar } from '../lib/avisar';
 import ChatPedido from '../components/ChatPedido';
 import CartaoMercadoPago from '../components/CartaoMercadoPago';
 import { EMAIL_SUPORTE } from '../lib/contato';
+import { CHAVE_LOJA_PENDENTE } from '../lib/links';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { COLUNAS_LOJA, definirCobranca, lojaVisivel, textoAdicionais, setorProduto } from '../lib/lojas';
 import { registrarAvisosCliente, desligarAvisosCliente } from '../lib/notificacoes';
@@ -34,6 +35,8 @@ function rotuloStatus(status, tipo) {
 
 export default function ClienteScreen() {
   const router = useRouter();
+  const { loja: lojaDoLink } = useLocalSearchParams(); // sambafood://cliente?loja=<id>
+  const linkAberto = useRef(null);
   const [aba, setAba] = useState('lojas'); // 'lojas' | 'pedidos' | 'conta'
   const [carregando, setCarregando] = useState(true);
   const [userId, setUserId] = useState(null);
@@ -85,9 +88,20 @@ export default function ClienteScreen() {
 
   useEffect(() => { iniciar(); }, []);
 
+  // Link da loja chegou com o app já aberto
+  useEffect(() => {
+    if (!carregando && lojaDoLink && linkAberto.current !== String(lojaDoLink)) abrirLojaDoLink(String(lojaDoLink));
+  }, [carregando, lojaDoLink]);
+
   async function iniciar() {
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return router.replace('/');
+    if (!user) {
+      // Guarda a loja do link para abrir depois do login
+      if (lojaDoLink) {
+        try { await AsyncStorage.setItem(CHAVE_LOJA_PENDENTE, JSON.stringify({ id: String(lojaDoLink), em: Date.now() })); } catch (e) { /* ok */ }
+      }
+      return router.replace('/');
+    }
     setUserId(user.id);
 
     const { data: cfg } = await supabase.from('config_app').select('*').eq('id', 1).single();
@@ -103,6 +117,35 @@ export default function ClienteScreen() {
     escutarMeusPedidos(user.id);
     setCarregando(false);
     registrarAvisosCliente();
+    if (!lojaDoLink) abrirLojaPendente();
+  }
+
+  // Loja de um link aberto antes do login (vale por 1 dia)
+  async function abrirLojaPendente() {
+    try {
+      const salvo = JSON.parse((await AsyncStorage.getItem(CHAVE_LOJA_PENDENTE)) || 'null');
+      if (!salvo?.id) return;
+      await AsyncStorage.removeItem(CHAVE_LOJA_PENDENTE);
+      if (Date.now() - Number(salvo.em || 0) < 24 * 3600 * 1000) abrirLojaDoLink(salvo.id);
+    } catch (e) { /* sem problema: só não abre a loja */ }
+  }
+
+  // Busca a loja direto no banco (pode não estar na lista) e já abre o cardápio
+  async function buscarLojaVisivel(lojaId) {
+    if (!/^[0-9a-fA-F-]{36}$/.test(String(lojaId || ''))) return null;
+    const { data } = await supabase.from('lojas').select(COLUNAS_LOJA).eq('id', lojaId).maybeSingle();
+    if (!data || !lojaVisivel(data, exigirMp.current)) return null;
+    return comAbertaAgora(data);
+  }
+
+  async function abrirLojaDoLink(lojaId) {
+    linkAberto.current = lojaId;
+    try { await AsyncStorage.removeItem(CHAVE_LOJA_PENDENTE); } catch (e) { /* ok */ }
+    const loja = await buscarLojaVisivel(lojaId);
+    if (!loja) return avisar('Loja indisponível', 'Esta loja não está recebendo pedidos pelo SambaFood agora. Veja as outras lojas do bairro!');
+    setAba('lojas'); setChatPedido(null); setBusca(''); setResultado(null);
+    await abrirLoja(loja);
+    if (!loja.aberta) avisar(`${loja.nome} está fechada agora`, 'Você já pode ver o cardápio. Volte no horário de funcionamento para pedir.');
   }
 
   function escutarMeusPedidos(uid) {
@@ -228,6 +271,54 @@ export default function ClienteScreen() {
     const mapa = {};
     (adds || []).forEach((a) => { (mapa[a.produto_id] = mapa[a.produto_id] || []).push(a); });
     setAdicionaisPorProduto(mapa);
+    return { produtos: data || [], adicionais: mapa };
+  }
+
+  // "Pedir de novo": monta o carrinho com os itens do pedido antigo, pelos preços de hoje
+  async function pedirDeNovo(p) {
+    const itens = p.pedido_itens || [];
+    if (itens.length === 0) return avisar('Pedido sem itens', 'Não encontramos os itens deste pedido.');
+    if (carrinho.length > 0) {
+      const outra = lojaSelecionada && lojaSelecionada.id !== p.loja_id;
+      const ok = await confirmar('Trocar o carrinho?',
+        outra ? `Seu carrinho tem itens de ${lojaSelecionada.nome}. Para pedir de novo em ${p.lojas?.nome || 'outra loja'}, ele será esvaziado.` : 'Os itens que estão no carrinho agora serão trocados pelos deste pedido.',
+        'Trocar');
+      if (!ok) return;
+    }
+    const loja = await buscarLojaVisivel(p.loja_id);
+    if (!loja) return avisar('Loja indisponível', `${p.lojas?.nome || 'Esta loja'} não está recebendo pedidos pelo SambaFood agora.`);
+
+    const { produtos: prods, adicionais } = await abrirLoja(loja);
+    const novo = [];
+    const fora = [];
+    itens.forEach((i) => {
+      const prod = prods.find((x) => x.id === i.produto_id);
+      if (!prod) return fora.push(i.nome_produto);
+      const adds = [];
+      (i.adicionais || []).forEach((a) => {
+        const atual = (adicionais[prod.id] || []).find((x) => x.id === a.id);
+        if (!atual) return fora.push(`${a.nome} (adicional de ${prod.nome})`);
+        adds.push({ id: atual.id, nome: atual.nome, preco: Number(atual.preco), qtd: Number(a.qtd) || 1 });
+      });
+      const obs = String(i.observacao || '').trim();
+      const chave = `${prod.id}|${adds.map((a) => `${a.id}x${a.qtd}`).sort().join(',')}|${obs}`;
+      const preco = Number(prod.preco) + adds.reduce((acc, a) => acc + a.preco * a.qtd, 0);
+      const qtd = Math.max(1, Number(i.quantidade) || 1);
+      const igual = novo.find((x) => x.chave === chave);
+      if (igual) igual.qtd += qtd;
+      else novo.push({ ...prod, chave, preco, adicionais: adds, observacao: obs, qtd });
+    });
+    setCarrinho(novo);
+    setAba('lojas'); setChatPedido(null); setBusca(''); setResultado(null);
+    if (p.tipo_entrega === 'retirada' && loja.aceita_retirada) setTipoEntrega('retirada');
+    if (p.tipo_entrega !== 'retirada' && !endereco.trim() && p.endereco_entrega) setEndereco(p.endereco_entrega);
+
+    const avisos = [];
+    if (novo.length === 0) avisos.push('Nenhum item deste pedido está disponível hoje. Escolha outros no cardápio.');
+    else avisos.push('Confira o carrinho no fim do cardápio: os preços são os de hoje.');
+    if (novo.length > 0 && fora.length > 0) avisos.push(`Ficaram de fora (indisponíveis): ${fora.join(', ')}.`);
+    if (!loja.aberta) avisos.push('A loja está fechada agora. Você pode finalizar quando ela abrir.');
+    avisar(novo.length > 0 ? '🔁 Carrinho pronto!' : 'Itens indisponíveis', avisos.join('\n\n'));
   }
 
   // Abre a telinha do produto: adicionais + observação (ex.: sem cebola)
@@ -879,6 +970,12 @@ export default function ClienteScreen() {
               {!['aguardando_pagamento', 'cancelado'].includes(p.status) && (
                 <TouchableOpacity style={[s.btnGps, { backgroundColor: '#F57C00', marginTop: 8 }]} onPress={() => abrirChat(p)}>
                   <Text style={s.txtBranco}>💬 Entrar em contato com a loja{naoLidas(p) > 0 ? `  •  ${naoLidas(p)} ${naoLidas(p) > 1 ? 'mensagens novas' : 'mensagem nova'}` : ''}</Text>
+                </TouchableOpacity>
+              )}
+
+              {['entregue', 'cancelado'].includes(p.status) && (
+                <TouchableOpacity style={[s.btnPrincipal, { marginTop: 8 }]} onPress={() => pedirDeNovo(p)}>
+                  <Text style={s.txtBranco}>🔁 Pedir de novo</Text>
                 </TouchableOpacity>
               )}
 
