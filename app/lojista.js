@@ -14,12 +14,15 @@ import ChatPedido from '../components/ChatPedido';
 import ComoFuncionaCobranca from '../components/ComoFuncionaCobranca';
 import MensalidadeLoja from '../components/MensalidadeLoja';
 import ExtratoLoja from '../components/ExtratoLoja';
+import ContaLegal from '../components/ContaLegal';
 import { abrirWhatsApp, EMAIL_SUPORTE } from '../lib/contato';
 import { COLUNAS_LOJA, LINK_ENTREGADOR, textoAdicionais, SETORES_SUGERIDOS } from '../lib/lojas';
 import { linkDaLoja } from '../lib/links';
 
 const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const HORARIOS_PADRAO = Object.fromEntries(DIAS.map((_, i) => [String(i), { abre: '18:00', fecha: '23:00', fechado: false }]));
+
+const MOTIVOS_RECUSA = ['Acabou um item do pedido', 'Loja muito cheia agora', 'Endereço fora da área', 'Loja vai fechar'];
 
 export default function LojistaScreen() {
   const router = useRouter();
@@ -204,6 +207,24 @@ export default function LojistaScreen() {
     if (error) return avisar('Erro ao salvar adicional', error.message || 'Tente de novo em alguns instantes.');
     setAddNome(''); setAddPreco('');
     carregarProdutos(loja.id);
+  }
+
+  // Recusar/cancelar pedido (com estorno automático se foi pago pelo app)
+  const [recusando, setRecusando] = useState(null);
+  const [enviandoRecusa, setEnviandoRecusa] = useState(null);
+  async function recusarPedido(p, motivo) {
+    setEnviandoRecusa(p.id);
+    try {
+      const { data, error } = await supabase.functions.invoke('cancelar-pedido', { body: { pedidoId: p.id, motivo } });
+      let erro = data?.erro;
+      if (error && !erro) { try { erro = (await error.context.json())?.erro; } catch (e) { erro = null; } }
+      if (error || erro) return avisar('Não deu para cancelar', erro || 'Tente de novo em instantes.');
+      avisar('Pedido cancelado', data?.estorno ? 'O cliente foi avisado e o dinheiro volta para ele pelo Mercado Pago.' : 'O cliente foi avisado.');
+      setRecusando(null);
+    } finally {
+      setEnviandoRecusa(null);
+      carregarPedidos(loja.id);
+    }
   }
 
   async function excluirAdicional(id) {
@@ -426,7 +447,25 @@ export default function LojistaScreen() {
                   </View>
                 ))}
               </View>
+              {recusando === p.id && (
+                <View style={[s.boxItens, { marginTop: 8 }]}>
+                  <Text style={[s.txt, { fontWeight: 'bold' }]}>Por que vai {p.status === 'pendente' ? 'recusar' : 'cancelar'}?{p.pago_online ? ' O cliente recebe o dinheiro de volta.' : ''}</Text>
+                  {MOTIVOS_RECUSA.map((m) => (
+                    <TouchableOpacity key={m} style={[s.btnPeq, { backgroundColor: '#C62828', marginTop: 6 }]} onPress={() => recusarPedido(p, m)} disabled={!!enviandoRecusa}>
+                      <Text style={s.txtBranco}>{enviandoRecusa === p.id ? 'Cancelando...' : m}</Text>
+                    </TouchableOpacity>
+                  ))}
+                  <TouchableOpacity style={{ padding: 8, alignItems: 'center' }} onPress={() => setRecusando(null)}>
+                    <Text style={{ color: '#555', fontWeight: 'bold' }}>Voltar</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
               <View style={s.rowGap}>
+                {['pendente', 'preparo'].includes(p.status) && recusando !== p.id && (
+                  <TouchableOpacity style={[s.btnAcao, { backgroundColor: '#757575' }]} onPress={() => setRecusando(p.id)}>
+                    <Text style={s.txtBranco}>{p.status === 'pendente' ? 'Recusar' : 'Cancelar'}</Text>
+                  </TouchableOpacity>
+                )}
                 {p.status === 'pendente' && (
                   <TouchableOpacity style={s.btnAcao} onPress={() => supabase.from('pedidos').update({ status: 'preparo' }).eq('id', p.id).then(() => carregarPedidos(loja.id))}>
                     <Text style={s.txtBranco}>Aceitar Pedido</Text>
@@ -761,6 +800,8 @@ export default function LojistaScreen() {
                 <Text style={s.txtBranco}>{loja ? 'Salvar Configurações' : 'Cadastrar Loja'}</Text>
               </TouchableOpacity>
             </View>
+
+            <ContaLegal lojista antesDeSair={desligarAvisosLoja} />
 
             <TouchableOpacity style={s.btnSair} onPress={async () => { await desligarAvisosLoja(); await supabase.auth.signOut(); router.replace('/'); }}>
               <Text style={s.txtSair}>Sair da Conta</Text>

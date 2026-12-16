@@ -38,6 +38,12 @@ async function credenciaisLoja(lojaId: string) {
   return novo;
 }
 
+// Data no formato que o Mercado Pago aceita, no horário de Brasília (ex.: 2026-12-16T17:10:00.000-03:00)
+function dataMP(d: Date) {
+  const br = new Date(d.getTime() - 3 * 3600 * 1000);
+  return br.toISOString().replace('Z', '-03:00');
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
@@ -48,7 +54,7 @@ Deno.serve(async (req) => {
     const { pedidoId, acao, cartao } = await req.json();
     const { data: pedido } = await admin
       .from('pedidos')
-      .select('id, cliente_id, loja_id, status, metodo_pagamento, total_cliente, lojas(nome)')
+      .select('id, cliente_id, loja_id, status, metodo_pagamento, total_cliente, pix_copia_cola, pix_qr_base64, pix_expira_em, lojas(nome)')
       .eq('id', pedidoId).single();
     if (!pedido || pedido.cliente_id !== user.id) return json({ erro: 'Pedido não encontrado' }, 404);
     if (pedido.status !== 'aguardando_pagamento') return json({ erro: 'Pedido não está aguardando pagamento' }, 400);
@@ -67,7 +73,12 @@ Deno.serve(async (req) => {
     });
 
     // ---------- PIX ----------
+    // O código fica salvo no pedido: o cliente pode fechar o app e pagar depois (vale 30 min).
     if (pedido.metodo_pagamento === 'pix_online' && !acao) {
+      if (pedido.pix_copia_cola && pedido.pix_expira_em && new Date(pedido.pix_expira_em) > new Date()) {
+        return json({ point_of_interaction: { transaction_data: { qr_code: pedido.pix_copia_cola, qr_code_base64: pedido.pix_qr_base64 } }, expira_em: pedido.pix_expira_em });
+      }
+      const expira = new Date(Date.now() + 30 * 60 * 1000);
       const r = await fetch('https://api.mercadopago.com/v1/payments', {
         method: 'POST', headers: headers(`${pedido.id}-pix`),
         body: JSON.stringify({
@@ -77,11 +88,19 @@ Deno.serve(async (req) => {
           payer: { email: user.email },
           external_reference: pedido.id,
           notification_url: notificacao,
+          date_of_expiration: dataMP(expira),
         }),
       });
       const pg = await r.json();
       if (!r.ok) return json({ erro: 'Mercado Pago recusou', detalhe: pg }, 400);
-      return json(pg);
+      const td = pg?.point_of_interaction?.transaction_data || {};
+      await admin.from('pedidos').update({
+        mp_pagamento_id: String(pg.id),
+        pix_copia_cola: td.qr_code || null,
+        pix_qr_base64: td.qr_code_base64 || null,
+        pix_expira_em: pg.date_of_expiration || expira.toISOString(),
+      }).eq('id', pedido.id);
+      return json({ ...pg, expira_em: pg.date_of_expiration || expira.toISOString() });
     }
 
     if (pedido.metodo_pagamento !== 'cartao_online') return json({ erro: 'Método inválido' }, 400);
@@ -116,8 +135,9 @@ Deno.serve(async (req) => {
       const pg = await r.json();
       if (!r.ok) return json({ status: 'rejected', status_detail: pg?.message || 'erro', detalhe: pg });
 
-      // Atualiza já (o webhook confirma de novo depois)
-      if (pg.status === 'approved') {
+      // Atualiza já (o webhook confirma de novo depois), conferindo o valor cobrado
+      await admin.from('pedidos').update({ mp_pagamento_id: String(pg.id) }).eq('id', pedido.id);
+      if (pg.status === 'approved' && Math.abs(Number(pg.transaction_amount) - total) < 0.01) {
         await admin.from('pedidos').update({ status: 'pendente', pago_online: true }).eq('id', pedido.id).eq('status', 'aguardando_pagamento');
       }
       return json({ status: pg.status, status_detail: pg.status_detail, id: pg.id });

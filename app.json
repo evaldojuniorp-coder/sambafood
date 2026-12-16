@@ -17,11 +17,13 @@
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.POST_NOTIFICATIONS",
-        "android.permission.RECORD_AUDIO"
+        "android.permission.POST_NOTIFICATIONS"
       ],
       "versionCode": 1,
-      "googleServicesFile": "./google-services.json"
+      "googleServicesFile": "./google-services.json",
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "bundler": "metro"
@@ -37,7 +39,9 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Permitir que o SambaFood acesse suas fotos para adicionar imagens dos produtos."
+          "photosPermission": "Permitir que o SambaFood acesse suas fotos para adicionar imagens dos produtos.",
+          "microphonePermission": false,
+          "cameraPermission": false
         }
       ],
       [
