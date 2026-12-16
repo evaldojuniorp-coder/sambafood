@@ -5,15 +5,56 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
-import { COLUNAS_LOJA } from '../lib/lojas';
+import { COLUNAS_LOJA, mensalidadeEmDia, DIAS_TOLERANCIA } from '../lib/lojas';
 import { avisar, confirmar } from '../lib/avisar';
+
+// Datas no horário de Brasília (UTC-3, sem horário de verão)
+const hojeBR = () => new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
+const br = (d) => (d ? d.slice(0, 10).split('-').reverse().slice(0, 2).join('/') : '');
+const fmt = (v) => Number(v || 0).toFixed(2).replace('.', ',');
+const diasEntre = (de, ate) => Math.round((new Date(`${ate}T12:00:00Z`) - new Date(`${de}T12:00:00Z`)) / 86400000);
+const somarDias = (d, n) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+
+// Início do mês atual e do anterior, à meia-noite de Brasília, em ISO (UTC)
+function inicioMeses() {
+  const [a, m] = hojeBR().split('-').map(Number);
+  const atual = new Date(Date.UTC(a, m - 1, 1, 3));
+  const anterior = new Date(Date.UTC(a, m - 2, 1, 3));
+  return { atual: atual.toISOString(), anterior: anterior.toISOString() };
+}
+
+// Plano pela regra do banco (plano_por_faturamento): primeiro plano cujo teto cobre o valor
+function planoPorFaturamento(planos, valor) {
+  return planos.find((p) => p.faturamento_ate === null || p.faturamento_ate === undefined || Number(valor) <= Number(p.faturamento_ate)) || null;
+}
+
+// Situação da mensalidade para o admin (mesma lógica de mensalidadeEmDia em lib/lojas.js)
+function situacaoMensalidade(l, cobrancaLigada) {
+  if (!cobrancaLigada) return { texto: 'Cobrança desligada', cor: '#555' };
+  const hoje = hojeBR();
+  const status = l.mensalidade_status || 'teste';
+  const emDia = mensalidadeEmDia(l, true);
+  if (status === 'cancelada') return { texto: 'Cancelada', cor: '#C62828' };
+  if (status === 'teste') {
+    if (!l.teste_ate || l.teste_ate >= hoje) return { texto: l.teste_ate ? `Em teste até ${br(l.teste_ate)}` : 'Em teste', cor: '#1565C0' };
+    return { texto: `Teste acabou há ${diasEntre(l.teste_ate, hoje)} dias (fora do app)`, cor: '#C62828' };
+  }
+  if (!l.mensalidade_paga_ate) return { texto: status === 'ativa' ? 'Em dia' : 'Atrasada', cor: status === 'ativa' ? '#2E7D32' : '#C62828' };
+  if (l.mensalidade_paga_ate >= hoje && status === 'ativa') return { texto: `Em dia até ${br(l.mensalidade_paga_ate)}`, cor: '#2E7D32' };
+  const atraso = Math.max(0, diasEntre(l.mensalidade_paga_ate, hoje));
+  return {
+    texto: `Atrasada ${atraso} ${atraso === 1 ? 'dia' : 'dias'}${emDia ? ` (ainda no app, tolerância de ${DIAS_TOLERANCIA} dias)` : ' (fora do app)'}`,
+    cor: emDia ? '#F57C00' : '#C62828',
+  };
+}
 
 export default function AdminScreen() {
   const router = useRouter();
   const [carregando, setCarregando] = useState(true);
   const [lojas, setLojas] = useState([]);
   const [cupons, setCupons] = useState([]);
-  const [lucroTotal, setLucroTotal] = useState(0);
+  const [planos, setPlanos] = useState([]);
+  const [faturamento, setFaturamento] = useState({}); // loja_id -> { mes, anterior }
   const [exigirMp, setExigirMp] = useState(false);
   const [cobrarMensalidade, setCobrarMensalidade] = useState(false);
 
@@ -37,16 +78,30 @@ export default function AdminScreen() {
     const { data: listaCupons } = await supabase.from('cupons').select('*, lojas(nome)').order('ativo', { ascending: false }).order('criado_em', { ascending: false });
     if (listaCupons) setCupons(listaCupons);
 
+    const { data: listaPlanos } = await supabase.from('planos').select('*').order('ordem');
+    setPlanos(listaPlanos || []);
 
-    const { data: pedidosEntregues } = await supabase
-      .from('pedidos')
-      .select('comissao_app')
-      .eq('status', 'entregue');
-
-    if (pedidosEntregues) {
-      const soma = pedidosEntregues.reduce((acc, p) => acc + Number(p.comissao_app), 0);
-      setLucroTotal(soma);
+    // Faturamento = soma de total_cliente dos pedidos entregues (mesmo campo da aba Extrato do lojista)
+    const { atual, anterior } = inicioMeses();
+    const porLoja = {};
+    const PAGINA = 1000;
+    for (let de = 0; de < 100000; de += PAGINA) {
+      const { data: pg, error } = await supabase
+        .from('pedidos')
+        .select('loja_id, total_cliente, criado_em')
+        .eq('status', 'entregue')
+        .gte('criado_em', anterior)
+        .order('criado_em', { ascending: true })
+        .range(de, de + PAGINA - 1);
+      if (error || !pg) break;
+      pg.forEach((p) => {
+        const f = porLoja[p.loja_id] || (porLoja[p.loja_id] = { mes: 0, anterior: 0 });
+        if (new Date(p.criado_em) >= new Date(atual)) f.mes += Number(p.total_cliente || 0);
+        else f.anterior += Number(p.total_cliente || 0);
+      });
+      if (pg.length < PAGINA) break;
     }
+    setFaturamento(porLoja);
     setCarregando(false);
   }
 
@@ -118,6 +173,26 @@ export default function AdminScreen() {
     carregarDados();
   }
 
+  async function darMaisDias(loja, dias = 7) {
+    const hoje = hojeBR();
+    const status = loja.mensalidade_status || 'teste';
+    const emTeste = status === 'teste';
+    const campo = emTeste ? 'teste_ate' : 'mensalidade_paga_ate';
+    const base = loja[campo] && loja[campo] > hoje ? loja[campo] : hoje;
+    const nova = somarDias(base, dias);
+    const mudancas = { [campo]: nova, ativa: true };
+    if (emTeste && !loja.mensalidade_status) mudancas.mensalidade_status = 'teste';
+    if (!emTeste && status !== 'ativa') mudancas.mensalidade_status = 'ativa';
+    const texto = `${emTeste ? 'Teste grátis' : 'Mensalidade paga'} de ${loja.nome} vai até ${br(nova)}/${nova.slice(0, 4)}.`
+      + (mudancas.mensalidade_status === 'ativa' ? ' A situação passa para "em dia".' : '')
+      + (!loja.ativa ? ' A loja volta a aparecer no app.' : '');
+    if (!(await confirmar(`Dar mais ${dias} dias?`, texto, `Dar ${dias} dias`))) return;
+    const { error } = await supabase.from('lojas').update(mudancas).eq('id', loja.id);
+    if (error) return avisar('Erro', `Não foi possível dar mais dias: ${error.message}`);
+    avisar('Pronto!', texto);
+    carregarDados();
+  }
+
   async function registrarAcerto(loja) {
     const saldo = Number(loja.saldo_carteira);
     const texto = saldo > 0
@@ -134,9 +209,12 @@ export default function AdminScreen() {
   return (
     <ScrollView contentContainerStyle={s.scroll}>
       <View style={[s.card, { backgroundColor: '#1B5E20' }]}>
-        <Text style={{ color: '#C8E6C9', fontWeight: 'bold' }}>💵 SEU LUCRO ACUMULADO (COMISSÕES)</Text>
+        <Text style={{ color: '#C8E6C9', fontWeight: 'bold' }}>💵 FATURAMENTO DAS LOJAS NO MÊS</Text>
         <Text style={{ color: '#FFF', fontSize: 32, fontWeight: 'bold', marginTop: 4 }}>
-          R$ {lucroTotal.toFixed(2)}
+          R$ {fmt(Object.values(faturamento).reduce((a, f) => a + f.mes, 0))}
+        </Text>
+        <Text style={{ color: '#C8E6C9', marginTop: 4 }}>
+          Mês passado: R$ {fmt(Object.values(faturamento).reduce((a, f) => a + f.anterior, 0))} • pedidos entregues
         </Text>
       </View>
 
@@ -183,12 +261,34 @@ export default function AdminScreen() {
         </View>
       ))}
 
-      <Text style={s.secao}>Acerto do fim do dia (Pix)</Text>
+      <Text style={s.secao}>Lojas: faturamento, mensalidade e acerto (Pix)</Text>
       {lojas.map((l) => {
         const saldo = Number(l.saldo_carteira) || 0;
         return (
           <View key={l.id} style={s.card}>
             <Text style={s.titulo}>{l.nome}</Text>
+            {(() => {
+              const f = faturamento[l.id] || { mes: 0, anterior: 0 };
+              const plano = planos.find((p) => p.id === (l.plano_id || 'essencial'));
+              const pelaRegra = planoPorFaturamento(planos, f.anterior);
+              const sit = situacaoMensalidade(l, cobrarMensalidade);
+              return (
+                <View style={s.boxMensal}>
+                  <Text style={s.txt}>Faturamento do mês: <Text style={{ fontWeight: 'bold', color: '#222' }}>R$ {fmt(f.mes)}</Text></Text>
+                  <Text style={s.txt}>Mês passado: R$ {fmt(f.anterior)}</Text>
+                  <Text style={[s.txt, { marginTop: 4 }]}>
+                    Plano: <Text style={{ fontWeight: 'bold', color: '#222' }}>{plano ? `${plano.nome} (R$ ${fmt(plano.preco)}/mês)` : (l.plano_id || '—')}</Text>
+                  </Text>
+                  {pelaRegra && plano && pelaRegra.id !== plano.id && (
+                    <Text style={[s.txt, { fontSize: 12 }]}>Pelo faturamento do mês passado, seria {pelaRegra.nome} (muda no dia 1).</Text>
+                  )}
+                  <Text style={[s.txt, { color: sit.cor, fontWeight: 'bold', marginTop: 4 }]}>Mensalidade: {sit.texto}</Text>
+                  <TouchableOpacity style={[s.btnZerar, { backgroundColor: '#1565C0', marginTop: 8 }]} onPress={() => darMaisDias(l, 7)}>
+                    <Text style={s.txtBranco}>➕ Dar mais 7 dias</Text>
+                  </TouchableOpacity>
+                </View>
+              );
+            })()}
             <Text style={s.txt}>Mercado Pago: {l.mp_conectado ? 'Conectado' : 'Não conectado'}</Text>
             {!l.ativa && <Text style={[s.txt, { color: '#C62828', fontWeight: 'bold' }]}>Removida do app</Text>}
             {l.entrega_bloqueada && <Text style={[s.txt, { color: '#C62828', fontWeight: 'bold' }]}>Pagamento na entrega bloqueado</Text>}
@@ -233,4 +333,5 @@ const s = StyleSheet.create({
   btnZerar: { backgroundColor: '#333', padding: 12, borderRadius: 8, alignItems: 'center' },
   txtBranco: { color: '#FFF', fontWeight: 'bold' },
   btnSair: { padding: 16, alignItems: 'center' },
+  boxMensal: { backgroundColor: '#F7F9FC', borderRadius: 8, padding: 10, marginBottom: 8 },
 });
