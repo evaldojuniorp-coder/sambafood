@@ -20,6 +20,9 @@
   .linha input{flex:1;padding:12px;border:1px solid #ccc;border-radius:10px;font-size:15px}
   .linha button{margin:0;width:auto;padding:12px 16px}
   #status{font-weight:bold}
+  .aviso{background:#FFF3E0;border-left:5px solid #F57C00;border-radius:10px;padding:12px;margin-top:12px;color:#5D4037;font-size:14px}
+  .aviso b{color:#E65100}
+  #telaLigada{font-size:12px;color:#777;margin-top:6px}
 </style>
 </head>
 <body>
@@ -35,6 +38,8 @@
       <p id="status">Toque abaixo para começar a entrega.</p>
       <button id="btnGps" class="btn verde">Iniciar entrega ao vivo</button>
       <button id="btnEntreguei" class="btn azul">✅ Entreguei o pedido</button>
+      <div class="aviso" id="avisoTela"><b>📱 Mantenha esta tela aberta</b> durante a entrega. Se trocar de app ou bloquear o celular, o cliente para de ver você no mapa.</div>
+      <div id="telaLigada"></div>
     </div>
 
     <div class="card">
@@ -71,12 +76,35 @@
     }).then(function (r) { return r.ok ? r.json().catch(function () { return null; }) : Promise.reject(r); });
   }
 
+  // Tela sempre ligada (Screen Wake Lock) enquanto transmite o GPS
+  var wakeLock = null, querTelaLigada = false, telaInfo = document.getElementById('telaLigada');
+  function ligarTela() {
+    querTelaLigada = true;
+    if (!('wakeLock' in navigator)) { telaInfo.textContent = 'Este navegador não deixa travar a tela ligada: não deixe o celular apagar.'; return; }
+    if (wakeLock || document.visibilityState !== 'visible') return;
+    navigator.wakeLock.request('screen').then(function (wl) {
+      wakeLock = wl;
+      telaInfo.textContent = '🔆 Tela ficará ligada durante a entrega.';
+      wl.addEventListener('release', function () { wakeLock = null; });
+    }).catch(function () { telaInfo.textContent = 'Não deu para travar a tela ligada: não deixe o celular apagar.'; });
+  }
+  function desligarTela() {
+    querTelaLigada = false;
+    if (wakeLock) { wakeLock.release().catch(function () {}); wakeLock = null; }
+    telaInfo.textContent = '';
+  }
+  // O navegador solta a trava quando a tela some; pede de novo ao voltar
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && querTelaLigada && !wakeLock) ligarTela();
+  });
+
   // GPS ao vivo
   var watchId = null, entregue = false;
   var btnGps = document.getElementById('btnGps'), status = document.getElementById('status');
   btnGps.onclick = function () {
     if (watchId !== null) {
       navigator.geolocation.clearWatch(watchId); watchId = null;
+      desligarTela();
       btnGps.textContent = 'Iniciar entrega ao vivo'; btnGps.className = 'btn verde';
       status.textContent = 'Transmissão pausada.';
       return;
@@ -94,6 +122,7 @@
     }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
     btnGps.textContent = 'Encerrar transmissão'; btnGps.className = 'btn vermelho';
     status.textContent = 'Ligando o GPS...';
+    ligarTela();
   };
 
   // Confirmar entrega
@@ -104,6 +133,8 @@
       if (!ok) { alert('Não foi possível confirmar. O pedido pode já estar finalizado.'); return; }
       entregue = true;
       if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+      desligarTela();
+      document.getElementById('avisoTela').style.display = 'none';
       btnGps.style.display = 'none';
       btnEnt.outerHTML = '<p style="color:#2E7D32;font-weight:bold">✅ Pedido entregue. Obrigado!</p>';
       status.textContent = 'Entrega concluída.';
