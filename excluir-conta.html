@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<!-- ============================================================
+     EMAIL_CONTATO = "sambafood.app@gmail.com"
+     (troque aqui e na variável EMAIL_CONTATO lá embaixo, se mudar)
+     ============================================================ -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SambaFood — Excluir conta</title>
+<meta property="og:title" content="SambaFood — Excluir conta">
+<style>
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;background:#F5F5F5;color:#222;line-height:1.6}
+  .topo{background:#EA1D2C;color:#fff;text-align:center;padding:28px 20px 22px}
+  .topo h1{margin:0;font-size:28px;letter-spacing:.5px}
+  .topo p{margin:6px 0 0;opacity:.9}
+  .box{max-width:760px;margin:0 auto;padding:20px}
+  .card{background:#fff;border-radius:12px;padding:18px 20px;margin-top:-8px;box-shadow:0 2px 6px rgba(0,0,0,.08)}
+  h2{font-size:22px;margin:4px 0 2px}
+  h3{font-size:17px;margin:22px 0 4px;color:#EA1D2C}
+  .data{color:#666;font-size:14px;margin:0 0 10px}
+  ul{padding-left:20px} li{margin:4px 0}
+  a{color:#EA1D2C}
+  .btn{display:block;box-sizing:border-box;border:0;border-radius:12px;padding:14px;margin:14px 0 0;font-size:16px;font-weight:bold;color:#fff;background:#EA1D2C;text-align:center;text-decoration:none}
+  .passos li{margin:8px 0}
+  .aviso{background:#FFF3E0;border-left:4px solid #EF6C00;padding:10px 12px;border-radius:8px;margin:12px 0}
+  .rodape{text-align:center;color:#777;font-size:14px;margin:18px 0 6px}
+</style>
+</head>
+<body>
+<div class="topo">
+  <h1>🍔 SambaFood</h1>
+  <p>Delivery das lojas do bairro</p>
+</div>
+<div class="box">
+  <div class="card">
+    <h2>Como excluir sua conta</h2>
+    <p class="data">SambaFood · Samba Food</p>
+
+    <h3>Pelo aplicativo (na hora)</h3>
+    <ol class="passos">
+      <li>Abra o app <b>SambaFood</b> e entre na sua conta.</li>
+      <li><b>Cliente:</b> toque em <b>Minha Conta</b>. <b>Lojista:</b> toque na aba <b>Loja</b> (configurações).</li>
+      <li>Role até o fim e toque em <b>Excluir minha conta</b>.</li>
+      <li>Leia o aviso, digite <b>EXCLUIR</b> e confirme.</li>
+    </ol>
+    <div class="aviso">Não dá para excluir com pedido em andamento. Espere a entrega ou cancele o pedido e tente de novo.</div>
+
+    <h3>Sem o app?</h3>
+    <p>Escreva do e-mail cadastrado para <a class="email" href="mailto:sambafood.app@gmail.com">sambafood.app@gmail.com</a> com o assunto <b>“Excluir minha conta”</b>. Excluímos em até 15 dias e avisamos por e-mail.</p>
+    <a class="btn email" data-assunto="Excluir minha conta" href="mailto:sambafood.app@gmail.com?subject=Excluir%20minha%20conta">sambafood.app@gmail.com</a>
+
+    <h3>O que é apagado</h3>
+    <ul>
+      <li>Seu login (e-mail e senha), nome, telefone e endereços.</li>
+      <li>Tokens de notificação do seu celular.</li>
+      <li>As mensagens que você escreveu nos chats.</li>
+      <li><b>Lojista:</b> a loja é desativada e some do app, a conexão com o Mercado Pago é removida e a mensalidade é cancelada.</li>
+    </ul>
+
+    <h3>O que fica (sem identificar você)</h3>
+    <ul>
+      <li>Nos pedidos antigos ficam só os valores, produtos e datas, sem nome, telefone, endereço ou localização. As lojas precisam desses valores para o extrato financeiro e por obrigações fiscais.</li>
+      <li>Cópias de segurança são apagadas automaticamente com o tempo.</li>
+    </ul>
+    <p>Dúvidas: veja a <a href="privacidade.html">Política de Privacidade</a>.</p>
+  </div>
+  <p class="rodape"><a href="privacidade.html">Privacidade</a> · <a href="termos.html">Termos de Uso</a> · <a href="excluir-conta.html">Excluir conta</a></p>
+</div>
+<script>
+// E-mail de contato (troque aqui se mudar)
+var EMAIL_CONTATO = 'sambafood.app@gmail.com';
+document.querySelectorAll('.email').forEach(function (el) {
+  el.textContent = EMAIL_CONTATO;
+  if (el.tagName === 'A') el.href = 'mailto:' + EMAIL_CONTATO + (el.dataset.assunto ? '?subject=' + encodeURIComponent(el.dataset.assunto) : '');
+});
+</script>
+</body>
+</html>
