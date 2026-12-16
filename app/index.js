@@ -8,6 +8,7 @@ import {
   Alert,
   ActivityIndicator,
   ScrollView,
+  Image,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
@@ -160,7 +161,8 @@ export default function LoginScreen() {
     return (
       <ScrollView contentContainerStyle={styles.container}>
         <View style={styles.header}>
-          <Text style={styles.logo}>🍔 SambaFood</Text>
+          <Image source={require('../assets/logo.png')} style={styles.logoImg} />
+          <Text style={styles.logo}>SambaFood</Text>
         </View>
         <View style={styles.card}>
           <Text style={styles.tituloCard}>Recuperar Senha</Text>
@@ -220,7 +222,8 @@ export default function LoginScreen() {
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.logo}>🍔 SambaFood</Text>
+        <Image source={require('../assets/logo.png')} style={styles.logoImg} />
+          <Text style={styles.logo}>SambaFood</Text>
         <Text style={styles.subtitulo}>O delivery do nosso bairro</Text>
       </View>
 
@@ -330,6 +333,12 @@ const styles = StyleSheet.create({
   header: {
     alignItems: 'center',
     marginBottom: 30,
+  },
+  logoImg: {
+    width: 110,
+    height: 110,
+    borderRadius: 24,
+    marginBottom: 8,
   },
   logo: {
     fontSize: 36,
