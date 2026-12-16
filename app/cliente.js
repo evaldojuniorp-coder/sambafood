@@ -10,6 +10,7 @@ import { avisar, confirmar } from '../lib/avisar';
 import ChatPedido from '../components/ChatPedido';
 import CartaoMercadoPago from '../components/CartaoMercadoPago';
 import MapaEntregador from '../components/MapaEntregador';
+import ContaLegal from '../components/ContaLegal';
 import { EMAIL_SUPORTE } from '../lib/contato';
 import { CHAVE_LOJA_PENDENTE } from '../lib/links';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -69,7 +70,7 @@ export default function ClienteScreen() {
 
   // Pedidos do Cliente
   const [meusPedidos, setMeusPedidos] = useState([]);
-  const [pixCopiaCola, setPixCopiaCola] = useState('');
+  const [cancelando, setCancelando] = useState(null); // id do pedido sendo cancelado
   const [cuponsAtivos, setCuponsAtivos] = useState([]);
   const [enviandoPedido, setEnviandoPedido] = useState(false);
 
@@ -463,54 +464,37 @@ export default function ClienteScreen() {
     // Garante que a conta tem perfil (evita o erro pedidos_cliente_id_fkey)
     await supabase.from('perfis').upsert({ id: userId }, { onConflict: 'id', ignoreDuplicates: true });
 
-    const { data: pedidoCriado, error } = await supabase
-      .from('pedidos')
-      .insert({
-        cliente_id: userId,
-        loja_id: lojaSelecionada.id,
-        // Pedido online só vai para a loja depois que o Mercado Pago aprovar o pagamento (webhook)
-        status: metodoPagamento === 'entrega' ? 'pendente' : 'aguardando_pagamento',
-        metodo_pagamento: metodoPagamento,
-        pago_online: false,
-        subtotal_produtos: resumo.subtotalProdutos,
-        valor_entrega: resumo.valorEntrega,
-        taxa_conveniencia: resumo.taxaConveniencia,
-        desconto_cupom: resumo.descontoCupom,
-        cupom_codigo: cupomAplicado ? cupomAplicado.codigo : null,
-        total_cliente: resumo.totalCliente,
-        comissao_app: resumo.comissaoApp,
-        repasse_lojista: resumo.repasseLojista,
-        tipo_entrega: retirada ? 'retirada' : 'entrega',
-        endereco_entrega: retirada ? 'Retirada no local' : endereco.trim(),
-        cliente_lat: retirada ? null : latCliente,
-        cliente_lng: retirada ? null : lngCliente,
-      })
-      .select()
-      .single();
+    // O banco recalcula tudo (preços, adicionais, frete, cupom e total). O app só manda o carrinho.
+    const { data: pedidoCriado, error } = await supabase.rpc('criar_pedido', {
+      p_loja: lojaSelecionada.id,
+      p_metodo: metodoPagamento,
+      p_tipo_entrega: retirada ? 'retirada' : 'entrega',
+      p_endereco: retirada ? null : endereco.trim(),
+      p_lat: retirada ? null : latCliente,
+      p_lng: retirada ? null : lngCliente,
+      p_cupom: cupomAplicado ? cupomAplicado.codigo : null,
+      p_itens: carrinho.map((i) => ({
+        produto_id: i.id,
+        quantidade: i.qtd,
+        observacao: i.observacao || null,
+        adicionais: (i.adicionais || []).map((a) => ({ id: a.id, qtd: a.qtd || 1 })),
+      })),
+    });
 
-    if (error) {
-      const m = (error.message || '').toLowerCase();
+    if (error || !pedidoCriado?.id) {
+      const msg = error?.message || '';
+      const m = msg.toLowerCase();
       if (m.includes('retirada')) return avisar('Retirada indisponível', 'Esta loja não aceita mais retirada no local. Escolha entrega.');
-      if (m.includes('cupom')) { setCupomAplicado(null); return avisar('Problema com o cupom', error.message + '. O cupom foi retirado; tente finalizar de novo.'); }
+      if (m.includes('cupom')) { setCupomAplicado(null); return avisar('Problema com o cupom', msg + '. O cupom foi retirado; tente finalizar de novo.'); }
       if (m.includes('fetch') || m.includes('network')) return avisar('Sem conexão', 'Verifique sua internet e tente de novo.');
-      if (m.includes('loja')) return avisar('Loja indisponível', error.message);
-      if (m.includes('row-level') || m.includes('jwt') || m.includes('permission')) return avisar('Sessão expirada', 'Saia da conta, entre de novo e tente outra vez.');
-      return avisar('Não foi possível fazer o pedido', `Tente de novo. Se continuar, mande um print desta mensagem para o suporte.\n\nDetalhe: ${error.message || error.code || 'desconhecido'}`);
+      if (m.includes('produto') || m.includes('adicional') || m.includes('acabou')) return avisar('Carrinho mudou', msg);
+      if (m.includes('fora da área') || m.includes('endereço') || m.includes('gps')) return avisar('Entrega', msg);
+      if (m.includes('loja')) return avisar('Loja indisponível', msg);
+      if (m.includes('sessão') || m.includes('jwt') || m.includes('permission')) return avisar('Sessão expirada', 'Saia da conta, entre de novo e tente outra vez.');
+      return avisar('Não foi possível fazer o pedido', `Tente de novo. Se continuar, mande um print desta mensagem para o suporte.\n\nDetalhe: ${msg || error?.code || 'desconhecido'}`);
     }
-
-    const itensInsert = carrinho.map((i) => ({
-      pedido_id: pedidoCriado.id,
-      produto_id: i.id,
-      nome_produto: i.nome,
-      quantidade: i.qtd,
-      preco_unitario: i.preco,
-      adicionais: i.adicionais || [],
-      observacao: i.observacao || null,
-    }));
-    const { error: erroItens } = await supabase.from('pedido_itens').insert(itensInsert);
-    if (erroItens) {
-      await supabase.from('pedidos').update({ status: 'cancelado' }).eq('id', pedidoCriado.id);
-      return avisar('Não foi possível fazer o pedido', `Os itens não foram salvos. Tente de novo.\n\nDetalhe: ${erroItens.message || erroItens.code}`);
+    if (Math.abs(Number(pedidoCriado.total_cliente) - resumo.totalCliente) >= 0.01) {
+      avisar('Valor atualizado', `A loja mudou algum preço. O total certo do seu pedido é R$ ${Number(pedidoCriado.total_cliente).toFixed(2)}.`);
     }
     if (metodoPagamento === 'pix_online') {
       const { data: pgto, error: erroPgto } = await supabase.functions.invoke('criar-pagamento-split', {
@@ -521,9 +505,8 @@ export default function ClienteScreen() {
         await supabase.from('pedidos').update({ status: 'cancelado' }).eq('id', pedidoCriado.id);
         return avisar('Pagamento não iniciado', 'Não foi possível gerar o Pix no Mercado Pago. Tente de novo ou escolha pagar na entrega.');
       }
-      setPixCopiaCola(codigoPix);
       Clipboard.setString(codigoPix);
-      avisar('Pix gerado e copiado!', 'Cole no app do seu banco para pagar. A loja recebe o pedido assim que o pagamento for aprovado.');
+      avisar('Pix gerado e copiado!', 'Cole no app do seu banco para pagar em até 30 minutos. O código e o QR Code ficam em "Meus Pedidos", mesmo se você fechar o app.');
     }
 
     if (metodoPagamento === 'cartao_online') {
@@ -548,6 +531,24 @@ export default function ClienteScreen() {
     setLojaSelecionada(null);
     setAba('pedidos');
     carregarMeusPedidos(userId);
+  }
+
+  // Cliente cancela enquanto a loja não aceitou. Se pagou pelo app, o dinheiro volta (estorno).
+  async function cancelarMeuPedido(p) {
+    const pago = p.pago_online;
+    const ok = await confirmar('Cancelar este pedido?', pago ? 'O valor pago volta para você pelo Mercado Pago.' : 'A loja não vai preparar este pedido.', 'Cancelar pedido');
+    if (!ok) return;
+    setCancelando(p.id);
+    try {
+      const { data, error } = await supabase.functions.invoke('cancelar-pedido', { body: { pedidoId: p.id, motivo: 'Cancelado pelo cliente' } });
+      let erro = data?.erro;
+      if (error && !erro) { try { erro = (await error.context.json())?.erro; } catch (e) { erro = null; } }
+      if (error || erro) return avisar('Não deu para cancelar', erro || 'Tente de novo em instantes.');
+      avisar('Pedido cancelado', data?.estorno ? 'O valor pago está voltando para você.' : 'Pronto, a loja não vai preparar este pedido.');
+    } finally {
+      setCancelando(null);
+      carregarMeusPedidos(userId);
+    }
   }
 
   // Resultado do formulário de cartão
@@ -881,6 +882,7 @@ export default function ClienteScreen() {
               <Text style={s.txt}>Precisa falar com a loja? Em "Meus Pedidos", toque em "Entrar em contato com a loja".</Text>
               <Text style={s.txt}>Outro assunto? Fale com o administrador do app: {EMAIL_SUPORTE}</Text>
             </View>
+            <ContaLegal antesDeSair={desligarAvisosCliente} />
             <TouchableOpacity style={s.btnSair} onPress={async () => { await desligarAvisosCliente(); await supabase.auth.signOut(); router.replace('/'); }}>
               <Text style={s.txtSair}>Sair da Conta</Text>
             </TouchableOpacity>
@@ -959,14 +961,37 @@ export default function ClienteScreen() {
                   </TouchableOpacity>
                 </View>
               ))}
-  {pixCopiaCola !== '' && p.status === 'aguardando_pagamento' && (
-    <TouchableOpacity
-      style={[s.btnGps, { backgroundColor: '#009EE3', marginTop: 8 }]}
-      onPress={() => { Clipboard.setString(pixCopiaCola); avisar('Copiado!', 'Código Pix copiado.'); }}
-    >
-      <Text style={s.txtBranco}>📋 Copiar Código Pix Copia e Cola</Text>
-    </TouchableOpacity>
-  )}
+              {p.status === 'aguardando_pagamento' && p.metodo_pagamento === 'pix_online' && p.pix_copia_cola && (
+                <View style={[s.resumoBox, { alignItems: 'center' }]}>
+                  <Text style={[s.txt, { fontWeight: 'bold', marginTop: 0 }]}>Pague com Pix para a loja receber o pedido</Text>
+                  {p.pix_qr_base64 ? (
+                    <Image source={{ uri: `data:image/png;base64,${p.pix_qr_base64}` }} style={{ width: 200, height: 200, marginTop: 8 }} />
+                  ) : null}
+                  {p.pix_expira_em ? (
+                    <Text style={s.txt}>Vale até {new Date(p.pix_expira_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</Text>
+                  ) : null}
+                  <TouchableOpacity
+                    style={[s.btnGps, { backgroundColor: '#009EE3', alignSelf: 'stretch' }]}
+                    onPress={() => { Clipboard.setString(p.pix_copia_cola); avisar('Copiado!', 'Cole no app do seu banco para pagar.'); }}
+                  >
+                    <Text style={s.txtBranco}>📋 Copiar código Pix (copia e cola)</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {['aguardando_pagamento', 'pendente'].includes(p.status) && (
+                <TouchableOpacity style={[s.btnSair, { paddingVertical: 10 }]} onPress={() => cancelarMeuPedido(p)} disabled={cancelando === p.id}>
+                  <Text style={s.txtSair}>{cancelando === p.id ? 'Cancelando...' : 'Cancelar pedido'}</Text>
+                </TouchableOpacity>
+              )}
+
+              {p.status === 'cancelado' && (p.motivo_cancelamento || p.estorno_status) ? (
+                <Text style={s.txt}>
+                  {p.motivo_cancelamento ? `Motivo: ${p.motivo_cancelamento}.` : ''}
+                  {p.estorno_status === 'feito' ? ' O valor pago foi devolvido pelo Mercado Pago (Pix volta na hora; cartão pode levar até 2 faturas).' : ''}
+                  {p.estorno_status === 'falhou' ? ` A devolução do pagamento não foi concluída. Escreva para ${EMAIL_SUPORTE}.` : ''}
+                </Text>
+              ) : null}
 
               {!['aguardando_pagamento', 'cancelado'].includes(p.status) && (
                 <TouchableOpacity style={[s.btnGps, { backgroundColor: '#F57C00', marginTop: 8 }]} onPress={() => abrirChat(p)}>
