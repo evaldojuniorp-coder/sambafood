@@ -16,7 +16,7 @@ import { CHAVE_LOJA_PENDENTE } from '../lib/links';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { COLUNAS_LOJA, definirCobranca, lojaVisivel, textoAdicionais, setorProduto } from '../lib/lojas';
 import { registrarAvisosCliente, desligarAvisosCliente } from '../lib/notificacoes';
-import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido, comAbertaAgora } from '../lib/calculos';
+import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido, comAbertaAgora, tempoEstimado } from '../lib/calculos';
 
 const STATUS_LABEL = {
   aguardando_pagamento: 'Aguardando pagamento',
@@ -686,14 +686,22 @@ export default function ClienteScreen() {
             ))}
             {!resultado && <Text style={s.secao}>Lojas</Text>}
             {!resultado && lojas.map((l) => (
-              <TouchableOpacity key={l.id} style={s.card} onPress={() => abrirLoja(l)}>
-                <View style={s.rowBetween}>
-                  <Text style={s.titulo}>{l.nome}</Text>
-                  <Text style={[s.badge, !l.aberta && { backgroundColor: '#EEE', color: '#777' }]}>
-                    {l.aberta ? 'ABERTA' : 'FECHADA'}
+              <TouchableOpacity key={l.id} style={[s.card, { flexDirection: 'row', alignItems: 'center' }, !l.aberta && { opacity: 0.6 }]} onPress={() => abrirLoja(l)}>
+                {l.logo_url
+                  ? <Image source={{ uri: l.logo_url }} style={{ width: 60, height: 60, borderRadius: 30, marginRight: 12, backgroundColor: '#EEE' }} />
+                  : <View style={{ width: 60, height: 60, borderRadius: 30, marginRight: 12, backgroundColor: '#FFE5E7', justifyContent: 'center', alignItems: 'center' }}><Text style={{ fontSize: 24, fontWeight: 'bold', color: '#EA1D2C' }}>{(l.nome || '?').trim().charAt(0).toUpperCase()}</Text></View>}
+                <View style={{ flex: 1 }}>
+                  <View style={s.rowBetween}>
+                    <Text style={[s.titulo, { flex: 1 }]} numberOfLines={1}>{l.nome}</Text>
+                    <Text style={[s.badge, !l.aberta && { backgroundColor: '#EEE', color: '#777' }]}>
+                      {l.aberta ? 'ABERTA' : 'FECHADA'}
+                    </Text>
+                  </View>
+                  <Text style={s.txt}>
+                    {l.nota_qtd > 0 ? `⭐ ${Number(l.nota_media).toFixed(1).replace('.', ',')} (${l.nota_qtd})` : '✨ Novo'} • 🕒 {tempoEstimado(l, latCliente ? calcularDistanciaKm(l.latitude, l.longitude, latCliente, lngCliente) : null)}
                   </Text>
+                  <Text style={s.txt}>{l.categoria} • {l.tipo_frete === 'fixo' ? `Entrega R$ ${Number(l.frete_fixo_valor).toFixed(2)}` : `Entrega a partir de R$ ${Number(l.frete_base_valor).toFixed(2)}`}{l.aceita_retirada ? ' • 🏃 Retirada' : ''}</Text>
                 </View>
-                <Text style={s.txt}>{l.categoria} • {l.tipo_frete === 'fixo' ? `Entrega R$ ${Number(l.frete_fixo_valor).toFixed(2)}` : `Entrega a partir de R$ ${Number(l.frete_base_valor).toFixed(2)}`}{l.aceita_retirada ? ' • 🏃 Retirada' : ''}</Text>
               </TouchableOpacity>
             ))}
             <TouchableOpacity style={s.btnSair} onPress={async () => { await desligarAvisosCliente(); await supabase.auth.signOut(); router.replace('/'); }}>
@@ -711,6 +719,9 @@ export default function ClienteScreen() {
             </TouchableOpacity>
 
             <Text style={s.tituloGrande}>{lojaSelecionada.nome}</Text>
+            <Text style={[s.txt, { marginBottom: 10 }]}>
+              {lojaSelecionada.nota_qtd > 0 ? `⭐ ${Number(lojaSelecionada.nota_media).toFixed(1).replace('.', ',')} (${lojaSelecionada.nota_qtd} avaliações)` : '✨ Loja nova'} • 🕒 {retiradaAtual ? 'Retirada em ' + tempoEstimado(lojaSelecionada, 0, true) : tempoEstimado(lojaSelecionada, latCliente ? distAtual : null)}
+            </Text>
             {!lojaSelecionada.aberta && <Text style={[s.aviso, { marginTop: 0, marginBottom: 12 }]}>Esta loja está fechada agora.</Text>}
             {cuponsAtivos.filter((c) => !c.loja_id || c.loja_id === lojaSelecionada.id).map((c) => (
               <TouchableOpacity key={c.id} style={[s.card, { borderLeftWidth: 5, borderLeftColor: '#2E7D32', paddingVertical: 10 }]} onPress={() => { setCodigoCupom(c.codigo); avisar('Código copiado pro carrinho', `Toque em Aplicar no carrinho para usar o ${c.codigo}.`); }}>
