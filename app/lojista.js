@@ -41,6 +41,8 @@ export default function LojistaScreen() {
   const [aberta, setAberta] = useState(true);
   const [horarioAuto, setHorarioAuto] = useState(false);
   const [aceitaRetirada, setAceitaRetirada] = useState(false);
+  const [tempoPreparo, setTempoPreparo] = useState('30');
+  const [logoLoja, setLogoLoja] = useState(null);
   const [horarios, setHorarios] = useState(HORARIOS_PADRAO);
 
   const [tipoFrete, setTipoFrete] = useState('fixo');
@@ -103,6 +105,8 @@ export default function LojistaScreen() {
       setAberta(data.aberta);
       setHorarioAuto(!!data.horario_auto);
       setAceitaRetirada(!!data.aceita_retirada);
+      setTempoPreparo(String(data.tempo_preparo_min ?? 30));
+      setLogoLoja(data.logo_url || null);
       setHorarios(data.horarios || Object.fromEntries(DIAS.map((_, i) => [String(i), { abre: data.horario_abre || '18:00', fecha: data.horario_fecha || '23:00', fechado: false }])));
       setTipoFrete(data.tipo_frete || 'fixo');
       setFreteFixoValor(String(data.frete_fixo_valor ?? '5.00'));
@@ -266,7 +270,12 @@ export default function LojistaScreen() {
       frete_base_km: parseFloat(freteBaseKm.replace(',', '.')) || 2,
       frete_adicional_km: parseFloat(freteAdicionalKm.replace(',', '.')) || 0,
       raio_maximo_km: parseFloat(raioMaximoKm.replace(',', '.')) || 10,
+      tempo_preparo_min: Math.min(180, Math.max(5, parseInt(tempoPreparo, 10) || 30)),
     };
+    if (loja && logoLoja !== (loja.logo_url || null)) {
+      try { dados.logo_url = await enviarImagem(logoLoja); }
+      catch (e) { return avisar('Erro no logo', 'Não foi possível enviar o logo. Tente outra imagem.'); }
+    }
     if (!loja) dados.aceite_cobranca_em = new Date().toISOString();
     const res = loja
       ? await supabase.from('lojas').update(dados).eq('id', loja.id)
@@ -280,7 +289,7 @@ export default function LojistaScreen() {
     }
   }
 
-  async function escolherImagem() {
+  async function escolherImagem(definir = setProdImagem) {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') return avisar('Permissão negada', 'Libere o acesso às fotos para adicionar a imagem do produto.');
     const res = await ImagePicker.launchImageLibraryAsync({
@@ -297,9 +306,9 @@ export default function LojistaScreen() {
       const leve = await ImageManipulator.manipulateAsync(foto.uri, acoes, {
         compress: 0.7, format: ImageManipulator.SaveFormat.JPEG,
       });
-      setProdImagem(leve.uri);
+      definir(leve.uri);
     } catch (e) {
-      setProdImagem(foto.uri);
+      definir(foto.uri);
     }
   }
 
@@ -411,6 +420,24 @@ export default function LojistaScreen() {
             titulo={`Conversa • Pedido #${chatPedido.id.slice(0, 6).toUpperCase()} • ${chatPedido.perfis?.nome || 'Cliente'}`}
             onVoltar={() => setChatPedido(null)}
           />
+        )}
+        {aba === 'pedidos' && !chatPedido && loja && (
+          <View style={s.card}>
+            <Text style={s.titulo}>🕒 Movimento agora</Text>
+            <Text style={s.txt}>Preparo: {loja.tempo_preparo_min ?? 30} min{loja.tempo_extra_min ? ` + ${loja.tempo_extra_min} min (cheio)` : ''}. O cliente vê o tempo atualizado na hora.</Text>
+            <View style={s.rowGap}>
+              {[[0, 'Normal'], [10, '+10 min'], [20, '+20 min']].map(([v, rotulo]) => (
+                <TouchableOpacity key={v} style={[s.btnTipo, (loja.tempo_extra_min || 0) === v && s.btnTipoAtivo]}
+                  onPress={async () => {
+                    const { error } = await supabase.from('lojas').update({ tempo_extra_min: v }).eq('id', loja.id);
+                    if (error) return avisar('Erro', error.message);
+                    setLoja({ ...loja, tempo_extra_min: v });
+                  }}>
+                  <Text style={(loja.tempo_extra_min || 0) === v ? s.txtBranco : s.txtEscuro}>{rotulo}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
         )}
         {aba === 'pedidos' && !chatPedido && (
           !loja ? <Text style={s.aviso}>Cadastre sua loja na aba "Loja & Frete".</Text> :
@@ -586,7 +613,7 @@ export default function LojistaScreen() {
                 <View style={[s.rowGap, { alignItems: 'center', marginBottom: 8 }]}>
                   {prodImagem ? <Image source={{ uri: prodImagem }} style={s.fotoForm} /> : <View style={[s.fotoForm, s.fotoVazia]}><Text style={s.txt}>Sem foto</Text></View>}
                   <View style={{ flex: 1, gap: 8 }}>
-                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#1E88E5', alignItems: 'center' }]} onPress={escolherImagem}>
+                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#1E88E5', alignItems: 'center' }]} onPress={() => escolherImagem()}>
                       <Text style={s.txtBranco}>{prodImagem ? '🖼️ Trocar Foto' : '🖼️ Adicionar Foto'}</Text>
                     </TouchableOpacity>
                     {prodImagem && (
@@ -699,6 +726,16 @@ export default function LojistaScreen() {
 
             <View style={s.card}>
               <Text style={s.titulo}>🏪 Dados da Loja</Text>
+              {loja ? (
+                <View style={[s.rowBetween, { marginBottom: 12 }]}>
+                  {logoLoja ? <Image source={{ uri: logoLoja }} style={{ width: 72, height: 72, borderRadius: 36 }} /> : <View style={[{ width: 72, height: 72, borderRadius: 36 }, s.fotoVazia]}><Text style={s.txt}>Sem logo</Text></View>}
+                  <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#1E88E5', flex: 1, marginLeft: 12, alignItems: 'center' }]} onPress={() => escolherImagem(setLogoLoja)}>
+                    <Text style={s.txtBranco}>{logoLoja ? 'Trocar logo' : 'Escolher logo da loja'}</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
+              <Text style={s.txt}>Tempo de preparo (minutos):</Text>
+              <TextInput style={s.input} placeholder="Ex.: 30" keyboardType="number-pad" value={tempoPreparo} onChangeText={setTempoPreparo} maxLength={3} />
               <View style={s.rowBetween}>
                 <Text style={s.txt}>Cliente pode buscar no local (retirada):</Text>
                 <Switch value={aceitaRetirada} onValueChange={setAceitaRetirada} />
