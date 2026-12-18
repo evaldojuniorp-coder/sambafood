@@ -35,6 +35,84 @@ function rotuloStatus(status, tipo) {
   return STATUS_LABEL[status] || status;
 }
 
+function horaCurta(t) {
+  return t ? new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+}
+
+// Etapas do pedido com a hora de cada uma (as horas vêm do banco, v11).
+// Pedidos antigos, sem as horas, mostram só as etapas.
+function etapasPedido(p) {
+  const retirada = p.tipo_entrega === 'retirada';
+  const online = p.metodo_pagamento !== 'entrega';
+  const ordem = ['aguardando_pagamento', 'pendente', 'preparo', 'saiu_entrega', 'entregue'];
+  const cancelado = p.status === 'cancelado';
+  // Até onde o pedido chegou (no cancelado, pela última hora marcada)
+  let nivel = ordem.indexOf(p.status);
+  if (cancelado) {
+    nivel = p.entregue_em ? 4 : p.saiu_em ? 3 : p.preparo_em ? 2 : p.recebido_em ? 1 : 0;
+  }
+  const lista = [
+    { chave: 'feito', titulo: 'Pedido feito', hora: p.criado_em, n: 0 },
+  ];
+  if (online) {
+    lista.push({ chave: 'pago', titulo: nivel >= 1 ? 'Pagamento aprovado' : 'Aguardando pagamento', hora: p.recebido_em, n: 1, sub: nivel >= 1 ? 'A loja recebeu seu pedido' : null });
+  } else {
+    lista.push({ chave: 'recebido', titulo: 'Loja recebeu o pedido', hora: p.recebido_em, n: 1 });
+  }
+  lista.push({ chave: 'preparo', titulo: 'Em preparo', hora: p.preparo_em, n: 2, sub: 'A loja aceitou e está preparando' });
+  lista.push({ chave: 'saiu', titulo: retirada ? 'Pronto para retirar' : 'Saiu para entrega', hora: p.saiu_em, n: 3 });
+  lista.push({ chave: 'fim', titulo: retirada ? 'Retirado' : 'Entregue', hora: p.entregue_em, n: 4 });
+
+  const etapas = lista.map((e) => {
+    // No pagamento online, "feito" e "aguardando pagamento" contam juntos até pagar
+    const feito = e.n === 0 || (online ? e.n <= nivel : e.n <= Math.max(nivel, 1));
+    return { ...e, feito, atual: false };
+  });
+  if (cancelado) {
+    const ult = etapas.filter((e) => e.feito).pop();
+    const corte = etapas.indexOf(ult);
+    const ficou = etapas.slice(0, corte + 1);
+    ficou.push({ chave: 'cancelado', titulo: 'Cancelado', hora: p.cancelado_em, feito: true, atual: true, cancelado: true });
+    return ficou;
+  }
+  const proxima = etapas.find((e) => !e.feito);
+  if (proxima) proxima.atual = true;
+  else etapas[etapas.length - 1].atual = true;
+  return etapas;
+}
+
+function LinhaDoTempo({ p }) {
+  const etapas = etapasPedido(p);
+  return (
+    <View style={s.linha}>
+      {etapas.map((e, i) => {
+        const ultima = i === etapas.length - 1;
+        const cor = e.cancelado ? '#C62828' : e.feito ? '#EA1D2C' : '#CCC';
+        const proximaFeita = !ultima && etapas[i + 1].feito;
+        return (
+          <View key={e.chave} style={{ flexDirection: 'row' }}>
+            <View style={{ width: 22, alignItems: 'center' }}>
+              <View style={[s.ponto, { borderColor: cor, backgroundColor: e.feito ? cor : '#FFF' }, e.atual && !e.feito && { borderWidth: 3 }]}>
+                {e.feito ? <Text style={s.pontoTxt}>{e.cancelado ? '✕' : '✓'}</Text> : null}
+              </View>
+              {!ultima && <View style={[s.traco, { backgroundColor: proximaFeita ? '#EA1D2C' : '#DDD' }]} />}
+            </View>
+            <View style={{ flex: 1, paddingLeft: 10, paddingBottom: ultima ? 0 : 14 }}>
+              <View style={s.rowBetween}>
+                <Text style={[s.etapaTitulo, !e.feito && !e.atual && { color: '#999', fontWeight: '600' }, e.cancelado && { color: '#C62828' }]}>
+                  {e.titulo}{e.atual && !e.feito ? ' • próximo' : ''}
+                </Text>
+                {e.feito && e.hora ? <Text style={s.etapaHora}>{horaCurta(e.hora)}</Text> : null}
+              </View>
+              {e.sub && e.feito ? <Text style={s.etapaSub}>{e.sub}</Text> : null}
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 export default function ClienteScreen() {
   const router = useRouter();
   const { loja: lojaDoLink } = useLocalSearchParams(); // sambafood://cliente?loja=<id>
@@ -910,20 +988,7 @@ export default function ClienteScreen() {
               </View>
               <Text style={s.txt}>{new Date(p.criado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} • Total R$ {Number(p.total_cliente).toFixed(2)}</Text>
 
-              {!['aguardando_pagamento', 'cancelado'].includes(p.status) && (
-                <View style={s.etapas}>
-                  {['pendente', 'preparo', 'saiu_entrega', 'entregue'].map((etapa, i, arr) => {
-                    const atual = arr.indexOf(p.status);
-                    const feito = i <= atual;
-                    return (
-                      <View key={etapa} style={{ flex: 1, alignItems: 'center' }}>
-                        <View style={[s.bolinha, feito && s.bolinhaFeita]} />
-                        <Text style={[s.etapaTxt, feito && { color: '#EA1D2C', fontWeight: 'bold' }]}>{rotuloStatus(etapa, p.tipo_entrega)}</Text>
-                      </View>
-                    );
-                  })}
-                </View>
-              )}
+              <LinhaDoTempo p={p} />
 
               <TouchableOpacity onPress={() => setPedidoExpandido(pedidoExpandido === p.id ? null : p.id)}>
                 <Text style={{ color: '#EA1D2C', fontWeight: 'bold', marginTop: 8 }}>{pedidoExpandido === p.id ? '▲ Esconder detalhes' : '▼ Ver detalhes do pedido'}</Text>
@@ -1139,10 +1204,13 @@ const s = StyleSheet.create({
   txtEscuro: { color: '#444', fontWeight: 'bold', fontSize: 12 },
   btnSair: { padding: 16, alignItems: 'center' },
   txtSair: { color: '#C62828', fontWeight: 'bold' },
-  etapas: { flexDirection: 'row', marginTop: 12 },
-  bolinha: { width: 14, height: 14, borderRadius: 7, backgroundColor: '#DDD' },
-  bolinhaFeita: { backgroundColor: '#EA1D2C' },
-  etapaTxt: { fontSize: 11, color: '#999', marginTop: 4, textAlign: 'center' },
+  linha: { marginTop: 14, marginBottom: 4 },
+  ponto: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, justifyContent: 'center', alignItems: 'center' },
+  pontoTxt: { color: '#FFF', fontSize: 11, fontWeight: 'bold' },
+  traco: { width: 2, flex: 1, minHeight: 14 },
+  etapaTitulo: { fontSize: 14, fontWeight: 'bold', color: '#222' },
+  etapaHora: { fontSize: 12, color: '#777' },
+  etapaSub: { fontSize: 12, color: '#777', marginTop: 2 },
   secao: { fontSize: 16, fontWeight: 'bold', color: '#333', marginTop: 6, marginBottom: 8 },
   buscaBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FFF', borderRadius: 12, paddingHorizontal: 12, marginBottom: 14, elevation: 2, borderWidth: 1, borderColor: '#EEE' },
   buscaInput: { flex: 1, paddingVertical: 12, fontSize: 15 },
