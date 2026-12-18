@@ -16,7 +16,7 @@ import MensalidadeLoja from '../components/MensalidadeLoja';
 import ExtratoLoja from '../components/ExtratoLoja';
 import ContaLegal from '../components/ContaLegal';
 import { abrirWhatsApp, EMAIL_SUPORTE } from '../lib/contato';
-import { COLUNAS_LOJA, LINK_ENTREGADOR, textoAdicionais, SETORES_SUGERIDOS } from '../lib/lojas';
+import { COLUNAS_LOJA, LINK_ENTREGADOR, textoAdicionais, SETORES_SUGERIDOS, CATEGORIAS_LOJA, iconeCategoria } from '../lib/lojas';
 import { linkDaLoja } from '../lib/links';
 
 const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -772,6 +772,18 @@ export default function LojistaScreen() {
               )}
               <TextInput style={s.input} placeholder="Nome do Estabelecimento" value={nomeLoja} onChangeText={setNomeLoja} />
               <TextInput style={s.input} placeholder="Categoria (Lanches, Pizzaria, Açaí...)" value={categoriaLoja} onChangeText={setCategoriaLoja} />
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }} contentContainerStyle={{ gap: 6 }}>
+                {CATEGORIAS_LOJA.map((c) => {
+                  const sel = categoriaLoja.trim().toLowerCase() === c.toLowerCase();
+                  return (
+                    <TouchableOpacity key={c} onPress={() => setCategoriaLoja(c)}
+                      style={{ paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: sel ? '#EA1D2C' : '#CCC', backgroundColor: sel ? '#EA1D2C' : '#FFF' }}>
+                      <Text style={{ color: sel ? '#FFF' : '#333', fontWeight: '600' }}>{iconeCategoria(c)} {c}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+              <Text style={[s.txt, { marginTop: 4 }]}>A categoria aparece na tela inicial do cliente, para ele achar sua loja.</Text>
               <TouchableOpacity style={s.btnGps} onPress={capturarGpsLoja}>
                 <Text style={s.txtBranco}>{latLoja ? '📍 GPS Salvo (Atualizar)' : '📍 Marcar GPS da Loja'}</Text>
               </TouchableOpacity>

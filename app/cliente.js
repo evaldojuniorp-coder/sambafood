@@ -14,7 +14,7 @@ import ContaLegal from '../components/ContaLegal';
 import { EMAIL_SUPORTE } from '../lib/contato';
 import { CHAVE_LOJA_PENDENTE } from '../lib/links';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { COLUNAS_LOJA, definirCobranca, lojaVisivel, textoAdicionais, setorProduto } from '../lib/lojas';
+import { COLUNAS_LOJA, definirCobranca, lojaVisivel, textoAdicionais, setorProduto, categoriaLoja, iconeCategoria } from '../lib/lojas';
 import { registrarAvisosCliente, desligarAvisosCliente } from '../lib/notificacoes';
 import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido, comAbertaAgora, tempoEstimado } from '../lib/calculos';
 
@@ -133,6 +133,7 @@ export default function ClienteScreen() {
   const [cartaoPedido, setCartaoPedido] = useState(null); // { id, chave, valor, email } com o formulário de cartão aberto
   const [selAdicionais, setSelAdicionais] = useState({}); // adicional_id -> quantidade
   const [setorAtivo, setSetorAtivo] = useState('Todos');
+  const [categoriaAtiva, setCategoriaAtiva] = useState('Todas'); // filtro de categoria na tela inicial
   const [vistoChat, setVistoChat] = useState({}); // pedido_id -> última vez que o cliente abriu a conversa
   const ordemSorteio = useRef({}); // loja_id -> número sorteado (ordem aleatória, fixa enquanto o app está aberto)
   const [obsItem, setObsItem] = useState('');
@@ -662,6 +663,13 @@ export default function ClienteScreen() {
   if (carregando) return <View style={s.centro}><ActivityIndicator size="large" color="#EA1D2C" /></View>;
 
   // Setores da loja aberta, na ordem em que o dono cadastrou (Outros por último)
+  // Categorias da tela inicial: só as que têm loja, as com mais lojas primeiro (Outros por último)
+  const contagemCat = {};
+  lojas.forEach((l) => { const c = categoriaLoja(l); contagemCat[c] = (contagemCat[c] || 0) + 1; });
+  const categoriasHome = Object.keys(contagemCat).sort((a, b) => (a === 'Outros') - (b === 'Outros') || contagemCat[b] - contagemCat[a] || a.localeCompare(b, 'pt-BR'));
+  const catFiltro = categoriasHome.includes(categoriaAtiva) ? categoriaAtiva : 'Todas';
+  const lojasFiltradas = catFiltro === 'Todas' ? lojas : lojas.filter((l) => categoriaLoja(l) === catFiltro);
+
   const setores = [...new Set(produtos.map(setorProduto))].sort((a, b) => (a === 'Outros') - (b === 'Outros'));
 
   // Mensagens novas da loja/motoboy que o cliente ainda não abriu
@@ -762,8 +770,27 @@ export default function ClienteScreen() {
                 <Text style={s.txt}>{c.loja_id ? `Só na loja ${c.lojas?.nome || ''}` : 'Vale em todas as lojas'} • digite o código ao finalizar.</Text>
               </View>
             ))}
-            {!resultado && <Text style={s.secao}>Lojas</Text>}
-            {!resultado && lojas.map((l) => (
+            {!resultado && categoriasHome.length > 0 && (
+              <>
+                <Text style={s.secao}>Categorias</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }} contentContainerStyle={{ gap: 10, paddingRight: 8 }}>
+                  {['Todas', ...categoriasHome].map((c) => {
+                    const ativa = catFiltro === c;
+                    return (
+                      <TouchableOpacity key={c} style={s.catItem} onPress={() => setCategoriaAtiva(ativa && c !== 'Todas' ? 'Todas' : c)}>
+                        <View style={[s.catIcone, ativa && s.catIconeAtivo]}>
+                          <Text style={{ fontSize: 26 }}>{c === 'Todas' ? '🏪' : iconeCategoria(c)}</Text>
+                        </View>
+                        <Text style={[s.catTxt, ativa && { color: '#EA1D2C' }]} numberOfLines={1}>{c}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </>
+            )}
+            {!resultado && <Text style={s.secao}>{catFiltro === 'Todas' ? 'Lojas' : `${iconeCategoria(catFiltro)} ${catFiltro} (${lojasFiltradas.length})`}</Text>}
+            {!resultado && lojas.length === 0 && <Text style={[s.aviso, { marginTop: 10 }]}>Nenhuma loja disponível agora.</Text>}
+            {!resultado && lojasFiltradas.map((l) => (
               <TouchableOpacity key={l.id} style={[s.card, { flexDirection: 'row', alignItems: 'center' }, !l.aberta && { opacity: 0.6 }]} onPress={() => abrirLoja(l)}>
                 {l.logo_url
                   ? <Image source={{ uri: l.logo_url }} style={{ width: 60, height: 60, borderRadius: 30, marginRight: 12, backgroundColor: '#EEE' }} />
@@ -1212,6 +1239,10 @@ const s = StyleSheet.create({
   etapaHora: { fontSize: 12, color: '#777' },
   etapaSub: { fontSize: 12, color: '#777', marginTop: 2 },
   secao: { fontSize: 16, fontWeight: 'bold', color: '#333', marginTop: 6, marginBottom: 8 },
+  catItem: { width: 72, alignItems: 'center' },
+  catIcone: { width: 60, height: 60, borderRadius: 30, backgroundColor: '#FFF', borderWidth: 2, borderColor: '#EEE', justifyContent: 'center', alignItems: 'center', elevation: 1 },
+  catIconeAtivo: { borderColor: '#EA1D2C', backgroundColor: '#FFE5E7' },
+  catTxt: { fontSize: 12, color: '#444', fontWeight: 'bold', marginTop: 4, textAlign: 'center' },
   buscaBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FFF', borderRadius: 12, paddingHorizontal: 12, marginBottom: 14, elevation: 2, borderWidth: 1, borderColor: '#EEE' },
   buscaInput: { flex: 1, paddingVertical: 12, fontSize: 15 },
 });
