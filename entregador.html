@@ -23,7 +23,13 @@
   .aviso{background:#FFF3E0;border-left:5px solid #F57C00;border-radius:10px;padding:12px;margin-top:12px;color:#5D4037;font-size:14px}
   .aviso b{color:#E65100}
   #telaLigada{font-size:12px;color:#777;margin-top:6px}
+  #mapa{height:360px;border-radius:10px;margin-top:8px;background:#EEE}
+  #rotaInfo{font-weight:bold;margin:8px 0 0;color:#1E88E5}
+  .ic{font-size:28px;line-height:32px;text-align:center;text-shadow:0 1px 3px rgba(0,0,0,.45)}
+  .btn.contorno{background:#fff;color:#1E88E5;border:2px solid #1E88E5}
 </style>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
 <body>
 <div class="box">
@@ -42,6 +48,14 @@
       <div id="telaLigada"></div>
     </div>
 
+    <div class="card" id="cardRota" style="display:none">
+      <strong>🗺️ Rota até o cliente</strong>
+      <p id="endereco" style="margin:6px 0 0;font-size:15px;color:#222"></p>
+      <div id="mapa"></div>
+      <p id="rotaInfo"></p>
+      <a id="btnMaps" class="btn contorno" target="_blank" rel="noopener">Abrir no Google Maps (com voz)</a>
+      <p style="font-size:13px">Seguindo a rota por aqui, o cliente vê você o tempo todo. Se abrir o Google Maps, a localização pausa até você voltar para esta tela.</p>
+    </div>
     <div class="card">
       <strong>💬 Mensagem para o cliente</strong>
       <div id="msgs"><p style="font-size:14px">Nenhuma mensagem ainda.</p></div>
@@ -116,6 +130,7 @@
       if (agora - ultimo < 5000) return;
       ultimo = agora;
       rpc('atualizar_gps_entregador', { p_token: token, p_lat: pos.coords.latitude, p_lng: pos.coords.longitude }).catch(function () {});
+      if (window.moverMoto) window.moverMoto(pos.coords.latitude, pos.coords.longitude);
       status.textContent = 'Transmitindo sua localização para o cliente...';
     }, function () {
       alert('Permita o acesso à localização para o cliente acompanhar a entrega.');
@@ -140,6 +155,51 @@
       status.textContent = 'Entrega concluída.';
     }).catch(function () { alert('Sem conexão. Tente de novo.'); });
   };
+
+  // Mapa com a rota (Leaflet + OpenStreetMap; rota pelo OSRM público)
+  var mapa = null, moto = null, linha = null, cliente = null, ultimaRota = null, ultimaHora = 0, seguir = true;
+  function icone(e) { return L.divIcon({ className: '', html: '<div class="ic">' + e + '</div>', iconSize: [32, 32], iconAnchor: [16, 16] }); }
+  function distM(a, b) { var t = Math.PI / 180, x = (b[1] - a[1]) * t * Math.cos((a[0] + b[0]) / 2 * t), y = (b[0] - a[0]) * t; return Math.sqrt(x * x + y * y) * 6371000; }
+  function tracarRota(lat, lng) {
+    if (!cliente) return;
+    var agora = Date.now();
+    if (ultimaRota && distM(ultimaRota, [lat, lng]) < 120 && agora - ultimaHora < 60000) return;
+    ultimaRota = [lat, lng]; ultimaHora = agora;
+    fetch('https://router.project-osrm.org/route/v1/driving/' + lng + ',' + lat + ';' + cliente[1] + ',' + cliente[0] + '?overview=full&geometries=geojson')
+      .then(function (r) { return r.json(); }).then(function (j) {
+        if (!j.routes || !j.routes.length) return;
+        var r = j.routes[0], pts = r.geometry.coordinates.map(function (c) { return [c[1], c[0]]; });
+        if (linha) linha.setLatLngs(pts); else linha = L.polyline(pts, { color: '#1E88E5', weight: 6, opacity: .85 }).addTo(mapa);
+        document.getElementById('rotaInfo').textContent = '🏠 Faltam ' + (r.distance / 1000).toFixed(1).replace('.', ',') + ' km • cerca de ' + Math.max(1, Math.round(r.duration / 60)) + ' min';
+      }).catch(function () {});
+  }
+  window.moverMoto = function (lat, lng) {
+    if (!mapa) return;
+    if (!moto) moto = L.marker([lat, lng], { icon: icone('🛵'), zIndexOffset: 1000 }).addTo(mapa); else moto.setLatLng([lat, lng]);
+    if (seguir) mapa.setView([lat, lng], Math.max(mapa.getZoom(), 16));
+    tracarRota(lat, lng);
+  };
+  rpc('entregador_destino', { p_token: token }).then(function (lista) {
+    var d = lista && lista[0]; if (!d) return;
+    document.getElementById('cardRota').style.display = 'block';
+    if (d.endereco_entrega) document.getElementById('endereco').textContent = '🏠 ' + d.endereco_entrega;
+    var alvo = d.cliente_lat != null ? d.cliente_lat + ',' + d.cliente_lng : encodeURIComponent(d.endereco_entrega || '');
+    document.getElementById('btnMaps').href = 'https://www.google.com/maps/dir/?api=1&destination=' + alvo + '&travelmode=driving';
+    if (typeof L === 'undefined') { document.getElementById('mapa').style.display = 'none'; return; }
+    mapa = L.map('mapa');
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
+    if (d.loja_lat != null) L.marker([d.loja_lat, d.loja_lng], { icon: icone('🏪') }).addTo(mapa);
+    if (d.cliente_lat != null) {
+      cliente = [d.cliente_lat, d.cliente_lng];
+      L.marker(cliente, { icon: icone('🏠') }).addTo(mapa);
+      mapa.setView(cliente, 15);
+    } else {
+      document.getElementById('rotaInfo').textContent = 'O cliente não marcou o GPS: use o Google Maps com o endereço.';
+      if (d.loja_lat != null) mapa.setView([d.loja_lat, d.loja_lng], 15); else mapa.setView([-22.9, -43.2], 12);
+    }
+    mapa.on('dragstart', function () { seguir = false; });
+    mapa.on('dblclick', function () { seguir = true; });
+  }).catch(function () {});
 
   // Conversa com o cliente
   var caixa = document.getElementById('msgs'), campo = document.getElementById('texto');
