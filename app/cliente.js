@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
-  ScrollView, Alert, ActivityIndicator, Linking, Clipboard, Image, Modal,
+  ScrollView, Alert, ActivityIndicator, Linking, Clipboard, Image, Modal, Share,
 } from 'react-native';
 import * as Location from 'expo-location';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -134,6 +134,11 @@ export default function ClienteScreen() {
   const [cartaoPedido, setCartaoPedido] = useState(null); // { id, chave, valor, email } com o formulário de cartão aberto
   const [selAdicionais, setSelAdicionais] = useState({}); // adicional_id -> quantidade
   const [setorAtivo, setSetorAtivo] = useState('Todos');
+  const [avaliacoes, setAvaliacoes] = useState([]);
+  const [verTodasAval, setVerTodasAval] = useState(false);
+  const [indicacao, setIndicacao] = useState(null);
+  const [codigoVizinho, setCodigoVizinho] = useState('');
+  const [usandoCodigo, setUsandoCodigo] = useState(false);
   const [categoriaAtiva, setCategoriaAtiva] = useState('Todas'); // filtro de categoria na tela inicial
   const [vistoChat, setVistoChat] = useState({}); // pedido_id -> última vez que o cliente abriu a conversa
   const ordemSorteio = useRef({}); // loja_id -> número sorteado (ordem aleatória, fixa enquanto o app está aberto)
@@ -194,6 +199,7 @@ export default function ClienteScreen() {
     await carregarLojas();
     await carregarCupons();
     escutarCupons();
+    carregarIndicacao();
     await carregarMeusPedidos(user.id);
     await carregarFavoritos();
     await carregarPerfil(user.id);
@@ -265,6 +271,32 @@ export default function ClienteScreen() {
     carregarPerfil(userId);
   }
 
+
+  async function carregarIndicacao() {
+    const { data } = await supabase.rpc('minha_indicacao');
+    if (data) setIndicacao(data);
+  }
+
+  async function compartilharIndicacao() {
+    if (!indicacao) return;
+    const v = Number(indicacao.valor).toFixed(2).replace('.', ',');
+    try {
+      await Share.share({ message: `Pede comida aqui no bairro pelo SambaFood! Usa meu código ${indicacao.codigo} em Minha Conta antes do primeiro pedido e ganha R$ ${v} de desconto.` });
+    } catch (e) {}
+  }
+
+  async function usarCodigoVizinho() {
+    const cod = codigoVizinho.trim().toUpperCase();
+    if (!cod) return avisar('Digite o código', 'Escreva o código que o seu vizinho te passou.');
+    setUsandoCodigo(true);
+    const { data, error } = await supabase.rpc('usar_codigo_indicacao', { p_codigo: cod });
+    setUsandoCodigo(false);
+    if (error) return avisar('Não deu certo', error.message);
+    setCodigoVizinho('');
+    avisar('🎉 Cupom liberado!', `Use ${data.cupom} e ganhe R$ ${Number(data.valor).toFixed(2)} no seu primeiro pedido a partir de R$ ${Number(data.pedido_minimo).toFixed(2)}. Ele já aparece na página das lojas.`);
+    carregarIndicacao();
+    carregarCupons();
+  }
 
   async function carregarCupons() {
     const { data } = await supabase.from('cupons').select('*, lojas(nome)').eq('ativo', true).order('criado_em', { ascending: false });
@@ -348,6 +380,8 @@ export default function ClienteScreen() {
     setCupomAplicado(null);
     setSetorAtivo('Todos');
     setMetodoPagamento(loja.mp_conectado ? 'pix_online' : 'entrega');
+    setAvaliacoes([]); setVerTodasAval(false);
+    supabase.rpc('avaliacoes_loja', { p_loja: loja.id }).then(({ data: av }) => { if (av) setAvaliacoes(av); });
     const { data } = await supabase.from('produtos').select('*').eq('loja_id', loja.id).eq('disponivel', true);
     if (data) setProdutos(data);
     const { data: adds } = await supabase.from('produto_adicionais').select('*').eq('loja_id', loja.id).eq('ativo', true).order('criado_em');
@@ -728,7 +762,7 @@ export default function ClienteScreen() {
         <TouchableOpacity style={[s.tab, aba === 'pedidos' && s.tabAtiva]} onPress={() => { setAba('pedidos'); setChatPedido(null); }}>
           <Text style={[s.tabTxt, aba === 'pedidos' && s.tabTxtAtiva]}>Meus Pedidos{totalNaoLidas > 0 ? ` 🔴${totalNaoLidas}` : ''}</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={[s.tab, aba === 'conta' && s.tabAtiva]} onPress={() => setAba('conta')}>
+        <TouchableOpacity style={[s.tab, aba === 'conta' && s.tabAtiva]} onPress={() => { setAba('conta'); carregarIndicacao(); }}>
           <Text style={[s.tabTxt, aba === 'conta' && s.tabTxtAtiva]}>Minha Conta</Text>
         </TouchableOpacity>
       </View>
@@ -853,9 +887,26 @@ export default function ClienteScreen() {
             {cuponsAtivos.filter((c) => !c.loja_id || c.loja_id === lojaSelecionada.id).map((c) => (
               <TouchableOpacity key={c.id} style={[s.card, { borderLeftWidth: 5, borderLeftColor: '#2E7D32', paddingVertical: 10 }]} onPress={() => { setCodigoCupom(c.codigo); avisar('Código copiado pro carrinho', `Toque em Aplicar no carrinho para usar o ${c.codigo}.`); }}>
                 <Text style={s.titulo}>🎟️ {c.codigo} • R$ {Number(c.valor_desconto).toFixed(2)} off</Text>
-                <Text style={s.txt}>Pedido mínimo R$ {Number(c.pedido_minimo).toFixed(2)} • {c.loja_id ? 'cupom da loja' : 'cupom SambaFood'} • toque para usar</Text>
+                <Text style={s.txt}>Pedido mínimo R$ {Number(c.pedido_minimo).toFixed(2)} • {c.cliente_id ? 'seu cupom de indicação' : c.loja_id ? 'cupom da loja' : 'cupom SambaFood'} • toque para usar</Text>
               </TouchableOpacity>
             ))}
+
+            {avaliacoes.some((a) => a.comentario) && (
+              <View style={s.card}>
+                <Text style={s.titulo}>💬 O que dizem da loja</Text>
+                {avaliacoes.filter((a) => a.comentario).slice(0, verTodasAval ? 30 : 3).map((a, i) => (
+                  <View key={i} style={{ marginTop: 10 }}>
+                    <Text style={{ fontWeight: 'bold', color: '#333' }}>{'⭐'.repeat(a.nota)} <Text style={{ fontWeight: 'normal', color: '#888' }}>• {a.nome} • {new Date(a.data).toLocaleDateString('pt-BR')}</Text></Text>
+                    <Text style={s.txt}>{a.comentario}</Text>
+                  </View>
+                ))}
+                {avaliacoes.filter((a) => a.comentario).length > 3 && (
+                  <TouchableOpacity onPress={() => setVerTodasAval(!verTodasAval)} style={{ marginTop: 10 }}>
+                    <Text style={{ color: '#EA1D2C', fontWeight: 'bold' }}>{verTodasAval ? 'Ver menos' : `Ver todos os comentários (${avaliacoes.filter((a) => a.comentario).length})`}</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
 
             {setores.length > 1 && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }} contentContainerStyle={{ gap: 8 }}>
@@ -1015,6 +1066,26 @@ export default function ClienteScreen() {
                 <Text style={s.txtBranco}>Salvar WhatsApp</Text>
               </TouchableOpacity>
             </View>
+            {indicacao?.ativa && (
+              <View style={s.card}>
+                <Text style={s.titulo}>🏠 Indique um vizinho</Text>
+                <Text style={s.txt}>Seu vizinho ganha R$ {Number(indicacao.valor).toFixed(2)} no primeiro pedido. Quando o pedido dele for entregue, você ganha R$ {Number(indicacao.valor).toFixed(2)} também (pedidos a partir de R$ {Number(indicacao.pedido_minimo).toFixed(2)}).</Text>
+                <Text style={[s.tituloGrande, { textAlign: 'center', letterSpacing: 3, marginTop: 10 }]}>{indicacao.codigo}</Text>
+                <TouchableOpacity style={s.btnPrincipal} onPress={compartilharIndicacao}>
+                  <Text style={s.txtBranco}>Compartilhar meu código</Text>
+                </TouchableOpacity>
+                {indicacao.indicados > 0 && <Text style={[s.txt, { textAlign: 'center' }]}>{indicacao.indicados} vizinho(s) indicado(s) • {indicacao.recompensados} já fizeram o primeiro pedido</Text>}
+                {indicacao.pode_usar_codigo && (
+                  <>
+                    <Text style={[s.txt, { marginTop: 14 }]}>Alguém te indicou? Digite o código antes do seu primeiro pedido:</Text>
+                    <TextInput style={s.input} placeholder="Código do vizinho" autoCapitalize="characters" value={codigoVizinho} onChangeText={setCodigoVizinho} maxLength={12} />
+                    <TouchableOpacity style={[s.btnPrincipal, usandoCodigo && { opacity: 0.6 }]} onPress={usarCodigoVizinho} disabled={usandoCodigo}>
+                      <Text style={s.txtBranco}>Usar código</Text>
+                    </TouchableOpacity>
+                  </>
+                )}
+              </View>
+            )}
             <View style={s.card}>
               <Text style={s.titulo}>🆘 Ajuda</Text>
               <Text style={s.txt}>Precisa falar com a loja? Em "Meus Pedidos", toque em "Entrar em contato com a loja".</Text>

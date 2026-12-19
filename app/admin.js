@@ -75,7 +75,7 @@ export default function AdminScreen() {
     const saldoPorLoja = Object.fromEntries((saldos || []).map((x) => [x.id, x.saldo_carteira]));
     if (listaLojas) setLojas(listaLojas.map((l) => ({ ...l, saldo_carteira: saldoPorLoja[l.id] ?? 0 })));
 
-    const { data: listaCupons } = await supabase.from('cupons').select('*, lojas(nome)').order('ativo', { ascending: false }).order('criado_em', { ascending: false });
+    const { data: listaCupons } = await supabase.from('cupons').select('*, lojas(nome)').is('cliente_id', null).order('ativo', { ascending: false }).order('criado_em', { ascending: false });
     if (listaCupons) setCupons(listaCupons);
 
     const { data: listaPlanos } = await supabase.from('planos').select('*').order('ordem');
