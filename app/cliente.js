@@ -125,6 +125,7 @@ export default function ClienteScreen() {
 
   // Lojas, Cardápio e Carrinho
   const [lojas, setLojas] = useState([]);
+  const [favoritos, setFavoritos] = useState([]); // ids das lojas favoritas
   const [lojaSelecionada, setLojaSelecionada] = useState(null);
   const [produtos, setProdutos] = useState([]);
   const [carrinho, setCarrinho] = useState([]);
@@ -194,6 +195,7 @@ export default function ClienteScreen() {
     await carregarCupons();
     escutarCupons();
     await carregarMeusPedidos(user.id);
+    await carregarFavoritos();
     await carregarPerfil(user.id);
     escutarMeusPedidos(user.id);
     setCarregando(false);
@@ -660,6 +662,20 @@ export default function ClienteScreen() {
     if (pedidoId) await supabase.from('pedidos').update({ status: 'cancelado' }).eq('id', pedidoId).eq('status', 'aguardando_pagamento');
   }
 
+  async function carregarFavoritos() {
+    const { data } = await supabase.from('favoritos').select('loja_id');
+    if (data) setFavoritos(data.map((f) => f.loja_id));
+  }
+
+  async function alternarFavorito(loja) {
+    const era = favoritos.includes(loja.id);
+    setFavoritos(era ? favoritos.filter((id) => id !== loja.id) : [...favoritos, loja.id]);
+    const { error } = era
+      ? await supabase.from('favoritos').delete().eq('loja_id', loja.id)
+      : await supabase.from('favoritos').insert({ loja_id: loja.id });
+    if (error) { setFavoritos(favoritos); avisar('Ops', 'Não deu para salvar o favorito. Tente de novo.'); }
+  }
+
   if (carregando) return <View style={s.centro}><ActivityIndicator size="large" color="#EA1D2C" /></View>;
 
   // Setores da loja aberta, na ordem em que o dono cadastrou (Outros por último)
@@ -667,8 +683,11 @@ export default function ClienteScreen() {
   const contagemCat = {};
   lojas.forEach((l) => { const c = categoriaLoja(l); contagemCat[c] = (contagemCat[c] || 0) + 1; });
   const categoriasHome = Object.keys(contagemCat).sort((a, b) => (a === 'Outros') - (b === 'Outros') || contagemCat[b] - contagemCat[a] || a.localeCompare(b, 'pt-BR'));
-  const catFiltro = categoriasHome.includes(categoriaAtiva) ? categoriaAtiva : 'Todas';
-  const lojasFiltradas = catFiltro === 'Todas' ? lojas : lojas.filter((l) => categoriaLoja(l) === catFiltro);
+  const temFavoritas = lojas.some((l) => favoritos.includes(l.id));
+  const catFiltro = categoriasHome.includes(categoriaAtiva) || (categoriaAtiva === 'Favoritos' && temFavoritas) ? categoriaAtiva : 'Todas';
+  const lojasFiltradas = catFiltro === 'Todas' ? lojas
+    : catFiltro === 'Favoritos' ? lojas.filter((l) => favoritos.includes(l.id))
+    : lojas.filter((l) => categoriaLoja(l) === catFiltro);
 
   const setores = [...new Set(produtos.map(setorProduto))].sort((a, b) => (a === 'Outros') - (b === 'Outros'));
 
@@ -774,12 +793,12 @@ export default function ClienteScreen() {
               <>
                 <Text style={s.secao}>Categorias</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }} contentContainerStyle={{ gap: 10, paddingRight: 8 }}>
-                  {['Todas', ...categoriasHome].map((c) => {
+                  {['Todas', ...(temFavoritas ? ['Favoritos'] : []), ...categoriasHome].map((c) => {
                     const ativa = catFiltro === c;
                     return (
                       <TouchableOpacity key={c} style={s.catItem} onPress={() => setCategoriaAtiva(ativa && c !== 'Todas' ? 'Todas' : c)}>
                         <View style={[s.catIcone, ativa && s.catIconeAtivo]}>
-                          <Text style={{ fontSize: 26 }}>{c === 'Todas' ? '🏪' : iconeCategoria(c)}</Text>
+                          <Text style={{ fontSize: 26 }}>{c === 'Todas' ? '🏪' : c === 'Favoritos' ? '❤️' : iconeCategoria(c)}</Text>
                         </View>
                         <Text style={[s.catTxt, ativa && { color: '#EA1D2C' }]} numberOfLines={1}>{c}</Text>
                       </TouchableOpacity>
@@ -788,7 +807,7 @@ export default function ClienteScreen() {
                 </ScrollView>
               </>
             )}
-            {!resultado && <Text style={s.secao}>{catFiltro === 'Todas' ? 'Lojas' : `${iconeCategoria(catFiltro)} ${catFiltro} (${lojasFiltradas.length})`}</Text>}
+            {!resultado && <Text style={s.secao}>{catFiltro === 'Todas' ? 'Lojas' : `${catFiltro === 'Favoritos' ? '❤️' : iconeCategoria(catFiltro)} ${catFiltro} (${lojasFiltradas.length})`}</Text>}
             {!resultado && lojas.length === 0 && <Text style={[s.aviso, { marginTop: 10 }]}>Nenhuma loja disponível agora.</Text>}
             {!resultado && lojasFiltradas.map((l) => (
               <TouchableOpacity key={l.id} style={[s.card, { flexDirection: 'row', alignItems: 'center' }, !l.aberta && { opacity: 0.6 }]} onPress={() => abrirLoja(l)}>
@@ -798,6 +817,9 @@ export default function ClienteScreen() {
                 <View style={{ flex: 1 }}>
                   <View style={s.rowBetween}>
                     <Text style={[s.titulo, { flex: 1 }]} numberOfLines={1}>{l.nome}</Text>
+                    <TouchableOpacity onPress={() => alternarFavorito(l)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} style={{ marginHorizontal: 8 }} accessibilityLabel={favoritos.includes(l.id) ? 'Tirar dos favoritos' : 'Favoritar loja'}>
+                      <Text style={{ fontSize: 20 }}>{favoritos.includes(l.id) ? '❤️' : '🤍'}</Text>
+                    </TouchableOpacity>
                     <Text style={[s.badge, !l.aberta && { backgroundColor: '#EEE', color: '#777' }]}>
                       {l.aberta ? 'ABERTA' : 'FECHADA'}
                     </Text>
