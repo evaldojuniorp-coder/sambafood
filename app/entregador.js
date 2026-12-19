@@ -19,8 +19,9 @@ export default function EntregadorScreen() {
 
   async function alternarEntrega() {
     if (ativo) { await pararGpsSegundoPlano(); setSegundoPlano(false); setAtivo(false); return; }
-    if (Platform.OS !== 'web') {
-      // Aviso claro antes de pedir a permissão (exigência da Play Store)
+    const jaPermitiu = Platform.OS !== 'web' && (await Location.getBackgroundPermissionsAsync().catch(() => ({}))).status === 'granted';
+    if (Platform.OS !== 'web' && !jaPermitiu) {
+      // Aviso claro (só até a pessoa permitir o tempo todo) antes de pedir a permissão (exigência da Play Store)
       const ok = await confirmar(
         'Localização durante a entrega',
         'O SambaFood vai compartilhar sua localização com o cliente durante a entrega, mesmo com a tela desligada ou com o Maps aberto. Para quando você confirmar a entrega ou encerrar. Na próxima tela, escolha "Permitir o tempo todo".',
@@ -52,7 +53,12 @@ export default function EntregadorScreen() {
 
       // App: GPS segue com a tela desligada. Se não der permissão "o tempo todo", cai no modo com a tela aberta.
       if (await iniciarGpsSegundoPlano(token).catch(() => false)) { setSegundoPlano(true); return; }
-      if (Platform.OS !== 'web') avisar('Só com a tela aberta', 'Sem a permissão "o tempo todo", a localização só é enviada com esta tela aberta.');
+      if (Platform.OS !== 'web') {
+        const bg = await Location.getBackgroundPermissionsAsync().catch(() => ({}));
+        if (bg.canAskAgain === false) {
+          confirmar('Só com a tela aberta', 'Sem "Permitir o tempo todo", a localização só vai enquanto esta tela estiver aberta. Quer abrir os ajustes e mudar?', 'Abrir ajustes').then((ok) => ok && Linking.openSettings());
+        } else avisar('Só com a tela aberta', 'Sem "Permitir o tempo todo", a localização só vai enquanto esta tela estiver aberta.');
+      }
 
       sub = await Location.watchPositionAsync(
         { accuracy: Location.Accuracy.High, timeInterval: 5000, distanceInterval: 10 },
