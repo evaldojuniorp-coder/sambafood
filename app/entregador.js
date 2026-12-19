@@ -1,22 +1,43 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform, Linking } from 'react-native';
 import * as Location from 'expo-location';
 import { useLocalSearchParams } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { avisar, confirmar } from '../lib/avisar';
 import ChatPedido from '../components/ChatPedido';
+import { iniciarGpsSegundoPlano, pararGpsSegundoPlano, gpsSegundoPlanoAtivo } from '../lib/gpsEntrega';
 
 export default function EntregadorScreen() {
   const { token } = useLocalSearchParams();
   const [ativo, setAtivo] = useState(false);
   const [entregue, setEntregue] = useState(false);
   const [chatAberto, setChatAberto] = useState(false);
+  const [segundoPlano, setSegundoPlano] = useState(false);
+
+  // Se o app reabrir com a entrega já transmitindo, mostra como ativa
+  useEffect(() => { gpsSegundoPlanoAtivo().then((on) => { if (on) { setAtivo(true); setSegundoPlano(true); } }); }, []);
+
+  async function alternarEntrega() {
+    if (ativo) { await pararGpsSegundoPlano(); setSegundoPlano(false); setAtivo(false); return; }
+    if (Platform.OS !== 'web') {
+      // Aviso claro antes de pedir a permissão (exigência da Play Store)
+      const ok = await confirmar(
+        'Localização durante a entrega',
+        'O SambaFood vai compartilhar sua localização com o cliente durante a entrega, mesmo com a tela desligada ou com o Maps aberto. Para quando você confirmar a entrega ou encerrar. Na próxima tela, escolha "Permitir o tempo todo".',
+        'Continuar'
+      );
+      if (!ok) return;
+    }
+    setAtivo(true);
+  }
 
   async function confirmarEntrega() {
     const ok = await confirmar('Entregou o pedido?', 'Só confirme depois de entregar na mão do cliente.', 'Sim, entreguei');
     if (!ok) return;
     const { data, error } = await supabase.rpc('entregador_confirmar_entrega', { p_token: String(token) });
     if (error || !data) return avisar('Ops', 'Não foi possível confirmar. O pedido pode já estar finalizado.');
+    await pararGpsSegundoPlano();
+    setSegundoPlano(false);
     setAtivo(false);
     setEntregue(true);
     avisar('Pronto!', 'Entrega confirmada. Obrigado!');
@@ -27,7 +48,11 @@ export default function EntregadorScreen() {
     async function iniciarGps() {
       if (!ativo || !token) return;
       const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') return avisar('Erro', 'Permita o acesso ao GPS.');
+      if (status !== 'granted') { setAtivo(false); return avisar('Erro', 'Permita o acesso ao GPS.'); }
+
+      // App: GPS segue com a tela desligada. Se não der permissão "o tempo todo", cai no modo com a tela aberta.
+      if (await iniciarGpsSegundoPlano(token).catch(() => false)) { setSegundoPlano(true); return; }
+      if (Platform.OS !== 'web') avisar('Só com a tela aberta', 'Sem a permissão "o tempo todo", a localização só é enviada com esta tela aberta.');
 
       sub = await Location.watchPositionAsync(
         { accuracy: Location.Accuracy.High, timeInterval: 5000, distanceInterval: 10 },
@@ -48,14 +73,19 @@ export default function EntregadorScreen() {
     <ScrollView contentContainerStyle={s.container}>
       <Text style={s.titulo}>🛵 Modo Entregador SambaFood</Text>
       <Text style={s.txt}>
-        {ativo ? 'Transmitindo sua localização em tempo real para o cliente...' : 'Toque abaixo para iniciar a entrega.'}
+        {ativo ? (segundoPlano ? 'Transmitindo sua localização. Pode abrir o Maps ou desligar a tela.' : 'Transmitindo sua localização. Deixe esta tela aberta.') : 'Toque abaixo para iniciar a entrega.'}
       </Text>
       <TouchableOpacity
         style={[s.btn, { backgroundColor: ativo ? '#C62828' : '#2E7D32' }]}
-        onPress={() => setAtivo(!ativo)}
+        onPress={alternarEntrega}
       >
         <Text style={s.btnTxt}>{ativo ? 'Encerrar Transmissão' : 'Iniciar Entrega ao Vivo'}</Text>
       </TouchableOpacity>
+      {Platform.OS === 'web' && token && !entregue ? (
+        <TouchableOpacity style={[s.btn, { backgroundColor: '#6A1B9A', marginTop: 16 }]} onPress={() => Linking.openURL('sambafood://entregador?token=' + token)}>
+          <Text style={s.btnTxt}>📲 Abrir no app (GPS com a tela desligada)</Text>
+        </TouchableOpacity>
+      ) : null}
       {entregue ? (
         <Text style={[s.txt, { marginTop: 24, color: '#2E7D32', fontWeight: 'bold' }]}>✅ Pedido entregue</Text>
       ) : (
