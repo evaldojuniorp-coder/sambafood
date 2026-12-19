@@ -5,6 +5,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { avisar, confirmar } from '../lib/avisar';
 import ChatPedido from '../components/ChatPedido';
+import RotaNavegador from '../components/RotaNavegador';
 import { iniciarGpsSegundoPlano, pararGpsSegundoPlano, gpsSegundoPlanoAtivo } from '../lib/gpsEntrega';
 
 export default function EntregadorScreen() {
@@ -13,6 +14,25 @@ export default function EntregadorScreen() {
   const [entregue, setEntregue] = useState(false);
   const [chatAberto, setChatAberto] = useState(false);
   const [segundoPlano, setSegundoPlano] = useState(false);
+  const [destino, setDestino] = useState(null);
+  const [posWeb, setPosWeb] = useState(null);
+
+  // Navegador: busca o destino para desenhar a rota na própria página
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !token) return;
+    supabase.rpc('entregador_destino', { p_token: String(token) }).then(({ data }) => { if (data && data[0]) setDestino(data[0]); });
+  }, [token]);
+
+  // Navegador: mantém a tela acesa durante a entrega (o GPS do navegador para se a tela apagar)
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !ativo || typeof navigator === 'undefined' || !navigator.wakeLock) return undefined;
+    let trava = null;
+    const pedir = () => navigator.wakeLock.request('screen').then((t) => { trava = t; }).catch(() => {});
+    const voltar = () => { if (document.visibilityState === 'visible') pedir(); };
+    pedir();
+    document.addEventListener('visibilitychange', voltar);
+    return () => { document.removeEventListener('visibilitychange', voltar); if (trava) trava.release().catch(() => {}); };
+  }, [ativo]);
 
   // Se o app reabrir com a entrega já transmitindo, mostra como ativa
   useEffect(() => { gpsSegundoPlanoAtivo().then((on) => { if (on) { setAtivo(true); setSegundoPlano(true); } }); }, []);
@@ -63,6 +83,7 @@ export default function EntregadorScreen() {
       sub = await Location.watchPositionAsync(
         { accuracy: Location.Accuracy.High, timeInterval: 5000, distanceInterval: 10 },
         async (loc) => {
+          if (Platform.OS === 'web') setPosWeb({ lat: loc.coords.latitude, lng: loc.coords.longitude });
           await supabase.rpc('atualizar_gps_entregador', {
             p_token: token,
             p_lat: loc.coords.latitude,
@@ -81,6 +102,7 @@ export default function EntregadorScreen() {
       <Text style={s.txt}>
         {ativo ? (segundoPlano ? 'Transmitindo sua localização. Pode abrir o Maps ou desligar a tela.' : 'Transmitindo sua localização. Deixe esta tela aberta.') : 'Toque abaixo para iniciar a entrega.'}
       </Text>
+      {!entregue ? <RotaNavegador destino={destino} pos={posWeb} /> : null}
       <TouchableOpacity
         style={[s.btn, { backgroundColor: ativo ? '#C62828' : '#2E7D32' }]}
         onPress={alternarEntrega}
