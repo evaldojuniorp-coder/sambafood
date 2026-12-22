@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, Platform, StyleSheet } from 'react-native';
+import { View, Platform, StyleSheet } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { supabase } from '../lib/supabase';
 
@@ -84,11 +84,28 @@ export default function MapaEntregador({ pedidoId, lat, lng, lojaLat, lojaLng, c
     const chave = `${pos.lat},${pos.lng}`;
     if (chave === ultima.current) return;
     ultima.current = chave;
+    if (Platform.OS === 'web') {
+      try { web.current?.contentWindow?.atualizarMoto?.(pos.lat, pos.lng); } catch (e) {}
+      return;
+    }
     web.current?.injectJavaScript(`window.atualizarMoto && window.atualizarMoto(${pos.lat}, ${pos.lng}); true;`);
   }, [pos]);
 
+  // Navegador: o mesmo mapa (Leaflet + OpenStreetMap) dentro de um iframe
   if (Platform.OS === 'web') {
-    return <Text style={st.aviso}>O mapa ao vivo aparece no aplicativo do celular. Use o botão do Google Maps abaixo.</Text>;
+    return (
+      <View style={[st.caixa, { height: altura }]}>
+        {React.createElement('iframe', {
+          ref: web,
+          srcDoc: html,
+          title: 'Mapa do motoboy',
+          onLoad: () => {
+            try { if (pos.lat !== null && pos.lng !== null) web.current?.contentWindow?.atualizarMoto?.(pos.lat, pos.lng); } catch (e) {}
+          },
+          style: { width: '100%', height: '100%', border: 0 },
+        })}
+      </View>
+    );
   }
 
   return (
@@ -115,5 +132,4 @@ export default function MapaEntregador({ pedidoId, lat, lng, lojaLat, lojaLng, c
 
 const st = StyleSheet.create({
   caixa: { borderRadius: 10, overflow: 'hidden', marginTop: 8, backgroundColor: '#EEE' },
-  aviso: { color: '#555', fontSize: 13, marginTop: 8 },
 });

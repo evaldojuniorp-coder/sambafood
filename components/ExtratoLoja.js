@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Share } from 'react-native';
 import { supabase } from '../lib/supabase';
+import { compartilhar } from '../lib/compartilhar';
 
 // Aba "Extrato" do lojista: vendas entregues no período, totais, mais vendidos e lista de pedidos.
 // Só lê pedidos e itens que já existem no banco (não cria tabela nem guarda nada novo).
@@ -85,7 +86,7 @@ export default function ExtratoLoja({ loja }) {
     pedidos.forEach((p) => {
       txt += `#${p.id.slice(0, 6).toUpperCase()} ${dataBR(p.criado_em)} - R$ ${fmt(p.total_cliente)} (${pagoOnline(p) ? 'online' : 'na entrega'})\n`;
     });
-    try { await Share.share({ message: txt }); } catch (e) {}
+    await compartilhar(txt);
   }
 
   return (

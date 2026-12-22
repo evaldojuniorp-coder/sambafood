@@ -8,6 +8,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
+import { copiar, compartilhar } from '../lib/compartilhar';
 import { avisar, confirmar } from '../lib/avisar';
 import { registrarAvisosLoja, desligarAvisosLoja } from '../lib/notificacoes';
 import ChatPedido from '../components/ChatPedido';
@@ -712,10 +713,10 @@ export default function LojistaScreen() {
                 <Text style={s.txt}>Mande no WhatsApp, no Instagram e no status. Quem toca abre o SambaFood direto no seu cardápio.</Text>
                 <Text selectable style={[s.txt, { marginTop: 8, color: '#1E88E5', fontWeight: 'bold' }]}>{linkDaLoja(loja.id)}</Text>
                 <View style={[s.rowGap, { marginTop: 10 }]}>
-                  <TouchableOpacity style={[s.btnPeq, { flex: 1, alignItems: 'center', paddingVertical: 12, backgroundColor: '#25D366' }]} onPress={() => Share.share({ message: `Peça na ${loja.nome} pelo SambaFood: ${linkDaLoja(loja.id)}` }).catch(() => {})}>
+                  <TouchableOpacity style={[s.btnPeq, { flex: 1, alignItems: 'center', paddingVertical: 12, backgroundColor: '#25D366' }]} onPress={() => compartilhar(`Peça na ${loja.nome} pelo SambaFood: ${linkDaLoja(loja.id)}`)}>
                     <Text style={s.txtBranco}>📤 Compartilhar link</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity style={[s.btnPeq, { flex: 1, alignItems: 'center', paddingVertical: 12, backgroundColor: '#333' }]} onPress={() => { Clipboard.setString(linkDaLoja(loja.id)); avisar('Link copiado!', 'Cole no WhatsApp, no Instagram ou onde quiser.'); }}>
+                  <TouchableOpacity style={[s.btnPeq, { flex: 1, alignItems: 'center', paddingVertical: 12, backgroundColor: '#333' }]} onPress={() => { copiar(linkDaLoja(loja.id)); avisar('Link copiado!', 'Cole no WhatsApp, no Instagram ou onde quiser.'); }}>
                     <Text style={s.txtBranco}>📋 Copiar link</Text>
                   </TouchableOpacity>
                 </View>

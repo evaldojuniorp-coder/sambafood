@@ -102,6 +102,9 @@ export default function EntregadorScreen() {
       <Text style={s.txt}>
         {ativo ? (segundoPlano ? 'Transmitindo sua localização. Pode abrir o Maps ou desligar a tela.' : 'Transmitindo sua localização. Deixe esta tela aberta.') : 'Toque abaixo para iniciar a entrega.'}
       </Text>
+      {Platform.OS === 'web' && !entregue ? (
+        <Text style={s.avisoWeb}>📱 Na versão web, a localização só é atualizada com esta página aberta e a tela ligada. Mantenha o celular desbloqueado durante a entrega.</Text>
+      ) : null}
       {!entregue ? <RotaNavegador destino={destino} pos={posWeb} /> : null}
       <TouchableOpacity
         style={[s.btn, { backgroundColor: ativo ? '#C62828' : '#2E7D32' }]}
@@ -144,4 +147,5 @@ const s = StyleSheet.create({
   txt: { textAlign: 'center', color: '#555', fontSize: 16, marginBottom: 24 },
   btn: { paddingVertical: 16, paddingHorizontal: 32, borderRadius: 12, alignItems: 'center' },
   btnTxt: { color: '#FFF', fontWeight: 'bold', fontSize: 16 },
+  avisoWeb: { alignSelf: 'stretch', backgroundColor: '#FFF3E0', borderLeftWidth: 5, borderLeftColor: '#F57C00', borderRadius: 10, padding: 12, color: '#5D4037', fontSize: 14, marginBottom: 16 },
 });

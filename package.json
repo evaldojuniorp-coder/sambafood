@@ -5,7 +5,8 @@
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "build:web": "expo export -p web && node scripts/pos-export-web.js"
   },
   "dependencies": {
     "@opentelemetry/api": "^1.9.0",

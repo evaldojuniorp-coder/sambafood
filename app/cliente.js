@@ -6,6 +6,7 @@ import {
 import * as Location from 'expo-location';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { supabase } from '../lib/supabase';
+import { copiar, compartilhar } from '../lib/compartilhar';
 import { avisar, confirmar } from '../lib/avisar';
 import ChatPedido from '../components/ChatPedido';
 import CartaoMercadoPago from '../components/CartaoMercadoPago';
@@ -281,7 +282,7 @@ export default function ClienteScreen() {
     if (!indicacao) return;
     const v = Number(indicacao.valor).toFixed(2).replace('.', ',');
     try {
-      await Share.share({ message: `Pede comida aqui no bairro pelo SambaFood! Usa meu código ${indicacao.codigo} em Minha Conta antes do primeiro pedido e ganha R$ ${v} de desconto.` });
+      await compartilhar(`Pede comida aqui no bairro pelo SambaFood! Usa meu código ${indicacao.codigo} em Minha Conta antes do primeiro pedido e ganha R$ ${v} de desconto.`);
     } catch (e) {}
   }
 
@@ -620,7 +621,7 @@ export default function ClienteScreen() {
         await supabase.from('pedidos').update({ status: 'cancelado' }).eq('id', pedidoCriado.id);
         return avisar('Pagamento não iniciado', 'Não foi possível gerar o Pix no Mercado Pago. Tente de novo ou escolha pagar na entrega.');
       }
-      Clipboard.setString(codigoPix);
+      copiar(codigoPix);
       avisar('Pix gerado e copiado!', 'Cole no app do seu banco para pagar em até 30 minutos. O código e o QR Code ficam em "Meus Pedidos", mesmo se você fechar o app.');
     }
 
@@ -1168,7 +1169,7 @@ export default function ClienteScreen() {
                   ) : null}
                   <TouchableOpacity
                     style={[s.btnGps, { backgroundColor: '#009EE3', alignSelf: 'stretch' }]}
-                    onPress={() => { Clipboard.setString(p.pix_copia_cola); avisar('Copiado!', 'Cole no app do seu banco para pagar.'); }}
+                    onPress={() => { copiar(p.pix_copia_cola); avisar('Copiado!', 'Cole no app do seu banco para pagar.'); }}
                   >
                     <Text style={s.txtBranco}>📋 Copiar código Pix (copia e cola)</Text>
                   </TouchableOpacity>

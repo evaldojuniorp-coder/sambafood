@@ -38,7 +38,14 @@
     },
     "web": {
       "bundler": "metro",
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "output": "single",
+      "name": "SambaFood",
+      "shortName": "SambaFood",
+      "themeColor": "#EA1D2C",
+      "backgroundColor": "#FFFFFF",
+      "lang": "pt-BR",
+      "description": "Delivery do bairro: Sambaetiba e Agrobrasil."
     },
     "plugins": [
       "expo-router",
@@ -80,6 +87,9 @@
       "image": "./assets/splash.png",
       "resizeMode": "contain",
       "backgroundColor": "#FFFFFF"
+    },
+    "experiments": {
+      "baseUrl": "/sambafood/app"
     }
   }
 }

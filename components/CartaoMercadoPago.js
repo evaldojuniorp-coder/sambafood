@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Platform } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { supabase } from '../lib/supabase';
 
@@ -19,7 +19,7 @@ export default function CartaoMercadoPago({ pedidoId, chavePublica, valor, email
 <style>body{margin:0;padding:12px;font-family:sans-serif;background:#fff}</style></head><body>
 <div id="cartao"></div>
 <script>
-  function enviar(o){ window.ReactNativeWebView.postMessage(JSON.stringify(o)); }
+  function enviar(o){ var t = JSON.stringify(o); if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(t); else window.parent.postMessage({ sambafoodCartao: t }, '*'); }
   var resolver = null;
   window.terminar = function(ok){ if(!resolver) return; ok ? resolver.resolve() : resolver.reject(); resolver = null; };
   try {
@@ -51,9 +51,23 @@ export default function CartaoMercadoPago({ pedidoId, chavePublica, valor, email
     });
     setEnviando(false);
     const status = error ? 'rejected' : data?.status;
-    web.current?.injectJavaScript(`window.terminar(${status === 'approved' || status === 'in_process'}); true;`);
+    const ok = status === 'approved' || status === 'in_process';
+    if (Platform.OS === 'web') { try { web.current?.contentWindow?.terminar?.(ok); } catch (e) {} }
+    else web.current?.injectJavaScript(`window.terminar(${ok}); true;`);
     onResultado({ status: status || 'rejected', status_detail: data?.status_detail || error?.message });
   }
+
+  // Navegador: o formulário fica num iframe e conversa com a página por postMessage
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return undefined;
+    const ouvir = (e) => {
+      if (!e.data || typeof e.data.sambafoodCartao !== 'string') return;
+      if (web.current && e.source !== web.current.contentWindow) return;
+      aoReceber({ nativeEvent: { data: e.data.sambafoodCartao } });
+    };
+    window.addEventListener('message', ouvir);
+    return () => window.removeEventListener('message', ouvir);
+  });
 
   return (
     <View style={st.fundo}>
@@ -61,14 +75,24 @@ export default function CartaoMercadoPago({ pedidoId, chavePublica, valor, email
         <Text style={st.titulo}>💳 Pagar com cartão</Text>
         <Text style={st.valor}>R$ {Number(valor).toFixed(2).replace('.', ',')}</Text>
         <View style={{ flex: 1 }}>
-          <WebView
-            ref={web}
-            originWhitelist={['*']}
-            source={{ html, baseUrl: 'https://evaldojuniorp-coder.github.io' }}
-            onMessage={aoReceber}
-            javaScriptEnabled
-            domStorageEnabled
-          />
+          {Platform.OS === 'web' ? (
+            React.createElement('iframe', {
+              ref: web,
+              srcDoc: html,
+              title: 'Pagamento com cartão',
+              allow: 'payment',
+              style: { width: '100%', height: '100%', border: 0 },
+            })
+          ) : (
+            <WebView
+              ref={web}
+              originWhitelist={['*']}
+              source={{ html, baseUrl: 'https://evaldojuniorp-coder.github.io' }}
+              onMessage={aoReceber}
+              javaScriptEnabled
+              domStorageEnabled
+            />
+          )}
           {(!pronto || enviando) && (
             <View style={st.carregando}>
               <ActivityIndicator size="large" color="#EA1D2C" />
