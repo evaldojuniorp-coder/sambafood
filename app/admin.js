@@ -11,6 +11,7 @@ import { avisar, confirmar } from '../lib/avisar';
 // Datas no horário de Brasília (UTC-3, sem horário de verão)
 const hojeBR = () => new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
 const br = (d) => (d ? d.slice(0, 10).split('-').reverse().slice(0, 2).join('/') : '');
+const diaBR = (iso) => new Date(new Date(iso).getTime() - 3 * 3600 * 1000).toISOString().slice(0, 10);
 const fmt = (v) => Number(v || 0).toFixed(2).replace('.', ',');
 const diasEntre = (de, ate) => Math.round((new Date(`${ate}T12:00:00Z`) - new Date(`${de}T12:00:00Z`)) / 86400000);
 const somarDias = (d, n) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -57,6 +58,12 @@ export default function AdminScreen() {
   const [faturamento, setFaturamento] = useState({}); // loja_id -> { mes, anterior }
   const [exigirMp, setExigirMp] = useState(false);
   const [cobrarMensalidade, setCobrarMensalidade] = useState(false);
+  const [indicacaoAtiva, setIndicacaoAtiva] = useState(true);
+  const [indicacaoValor, setIndicacaoValor] = useState(5);
+  const [indicacaoMinimo, setIndicacaoMinimo] = useState(20);
+  const [indicacaoMax, setIndicacaoMax] = useState(20);
+  const [indicacoes, setIndicacoes] = useState({ total: 0, recompensados: 0 });
+  const [repasses, setRepasses] = useState([]);
 
   const [codigo, setCodigo] = useState('');
   const [desconto, setDesconto] = useState('');
@@ -69,9 +76,17 @@ export default function AdminScreen() {
     setCarregando(true);
     const { data: listaLojas } = await supabase.from('lojas').select(COLUNAS_LOJA).order('nome');
     const { data: saldos } = await supabase.rpc('saldos_lojas');
-    const { data: cfg } = await supabase.from('config_app').select('exigir_mp, cobrar_mensalidade').eq('id', 1).single();
+    const { data: cfg } = await supabase.from('config_app').select('exigir_mp, cobrar_mensalidade, indicacao_ativa, indicacao_valor, indicacao_pedido_minimo, indicacao_max_por_pessoa, repassar_taxa_mp, taxa_mp_pix_percent, taxa_mp_cartao_percent').eq('id', 1).single();
     setExigirMp(!!cfg?.exigir_mp);
     setCobrarMensalidade(!!cfg?.cobrar_mensalidade);
+    setIndicacaoAtiva(!!cfg?.indicacao_ativa);
+    setIndicacaoValor(Number(cfg?.indicacao_valor ?? 5));
+    setIndicacaoMinimo(Number(cfg?.indicacao_pedido_minimo ?? 20));
+    setIndicacaoMax(Number(cfg?.indicacao_max_por_pessoa ?? 20));
+
+    const { count: totalIndicacoes } = await supabase.from('indicacoes').select('*', { count: 'exact', head: true });
+    const { count: totalRecompensados } = await supabase.from('indicacoes').select('*', { count: 'exact', head: true }).not('recompensado_em', 'is', null);
+    setIndicacoes({ total: totalIndicacoes || 0, recompensados: totalRecompensados || 0 });
     const saldoPorLoja = Object.fromEntries((saldos || []).map((x) => [x.id, x.saldo_carteira]));
     if (listaLojas) setLojas(listaLojas.map((l) => ({ ...l, saldo_carteira: saldoPorLoja[l.id] ?? 0 })));
 
@@ -102,6 +117,43 @@ export default function AdminScreen() {
       if (pg.length < PAGINA) break;
     }
     setFaturamento(porLoja);
+
+    // Repasses por dia: mesma conta que o banco faz na carteira (processar_financeiro_pedido).
+    // Positivo = o SambaFood paga a loja; negativo = a loja paga o SambaFood.
+    const { data: entregues } = await supabase
+      .from('pedidos')
+      .select('loja_id, criado_em, metodo_pagamento, total_cliente, valor_entrega, comissao_app, desconto_cupom, cupom_pago_por, taxa_conveniencia')
+      .eq('status', 'entregue')
+      .order('criado_em', { ascending: true })
+      .limit(5000);
+    const porLojaDia = {};
+    (entregues || []).forEach((p) => {
+      const dia = diaBR(p.criado_em);
+      const loja = porLojaDia[p.loja_id] || (porLojaDia[p.loja_id] = {});
+      const d = loja[dia] || (loja[dia] = { dia, pedidos: 0, cupons: 0, comissao: 0, saldo: 0 });
+      d.pedidos += 1;
+      const cupomApp = p.cupom_pago_por === 'loja' ? 0 : Number(p.desconto_cupom || 0);
+      const comissao = Number(p.comissao_app || 0);
+      d.cupons += cupomApp;
+      d.comissao += comissao;
+      if (p.metodo_pagamento === 'entrega') {
+        d.saldo += cupomApp - comissao;
+      } else {
+        const baseMp = Math.max(Number(p.total_cliente || 0) - Number(p.valor_entrega || 0), 0);
+        const percMp = p.metodo_pagamento === 'pix_online'
+          ? Number(cfg?.taxa_mp_pix_percent ?? 0.99)
+          : Number(cfg?.taxa_mp_cartao_percent ?? 4.98);
+        const taxaMp = cfg?.repassar_taxa_mp ? 0 : Math.round(baseMp * percMp) / 100;
+        const parteApp = comissao + Number(p.taxa_conveniencia || 0) - cupomApp - taxaMp;
+        if (parteApp < 0) d.saldo += -parteApp;
+      }
+    });
+    const listaRepasses = (listaLojas || []).map((l) => {
+      const dias = Object.values(porLojaDia[l.id] || {}).sort((a, b) => (a.dia < b.dia ? 1 : -1));
+      return { loja_id: l.id, nome: l.nome, saldo: Number(saldoPorLoja[l.id]) || 0, dias };
+    });
+    setRepasses(listaRepasses);
+
     setCarregando(false);
   }
 
@@ -151,6 +203,16 @@ export default function AdminScreen() {
     setCobrarMensalidade(valor);
   }
 
+  async function trocarIndicacao(valor) {
+    const texto = valor
+      ? `Cada vizinho indicado ganha R$ ${indicacaoValor.toFixed(2)} de cupom no primeiro pedido (mínimo R$ ${indicacaoMinimo.toFixed(2)}). Quando o pedido for entregue, quem indicou ganha outro cupom de R$ ${indicacaoValor.toFixed(2)}. Quem paga é o SambaFood.`
+      : 'Ninguém mais consegue usar um código de indicação. Os cupons já gerados continuam valendo até serem usados.';
+    if (!(await confirmar(valor ? 'Ligar o Indique um vizinho?' : 'Pausar o Indique um vizinho?', texto, valor ? 'Ligar' : 'Pausar'))) return;
+    const { error } = await supabase.from('config_app').update({ indicacao_ativa: valor }).eq('id', 1);
+    if (error) return avisar('Erro', 'Não foi possível mudar. Tente de novo.');
+    setIndicacaoAtiva(valor);
+  }
+
   async function trocarEntrega(loja) {
     const bloquear = !loja.entrega_bloqueada;
     const texto = bloquear
@@ -198,9 +260,10 @@ export default function AdminScreen() {
     const texto = saldo > 0
       ? `Confirme que você JÁ FEZ o Pix de R$ ${saldo.toFixed(2)} para ${loja.nome}.`
       : `Confirme que ${loja.nome} JÁ TE PAGOU R$ ${Math.abs(saldo).toFixed(2)} por Pix.`;
-    if (!(await confirmar('Marcar acerto como pago?', texto + ' O saldo volta a zero.', 'Marcar como pago'))) return;
-    const { error } = await supabase.from('lojas').update({ saldo_carteira: 0 }).eq('id', loja.id);
-    if (error) return avisar('Erro', 'Não foi possível registrar o acerto.');
+    if (!(await confirmar('Marcar acerto como pago?', texto + ' O saldo volta a zero e fica no histórico da loja.', 'Marcar como pago'))) return;
+    const { error } = await supabase.rpc('registrar_acerto', { p_loja: loja.id });
+    if (error) return avisar('Erro', `Não foi possível registrar o acerto: ${error.message}`);
+    avisar('Acerto registrado', `R$ ${Math.abs(saldo).toFixed(2)} ${saldo > 0 ? 'pago à' : 'recebido da'} ${loja.nome}.`);
     carregarDados();
   }
 
@@ -246,6 +309,46 @@ export default function AdminScreen() {
         </View>
         <Text style={s.txt}>{cobrarMensalidade ? 'Ligado: os planos estão valendo. Loja sem pagamento sai do app.' : 'Desligado: o app está grátis para todas as lojas.'}</Text>
       </View>
+
+      <View style={s.card}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={[s.titulo, { flex: 1 }]}>Indique um vizinho</Text>
+          <Switch value={indicacaoAtiva} onValueChange={trocarIndicacao} />
+        </View>
+        <Text style={s.txt}>
+          {indicacaoAtiva
+            ? `Ligado: o vizinho ganha R$ ${fmt(indicacaoValor)} no primeiro pedido (mínimo R$ ${fmt(indicacaoMinimo)}); quem indicou ganha R$ ${fmt(indicacaoValor)} quando o pedido é entregue. Quem paga é o SambaFood.`
+            : 'Desligado: ninguém consegue usar um código novo. Os cupons já gerados continuam valendo.'}
+        </Text>
+        <Text style={[s.txt, { marginTop: 6 }]}>
+          {indicacoes.total} indicado(s) • {indicacoes.recompensados} já renderam o cupom • limite de {indicacaoMax} por pessoa
+        </Text>
+      </View>
+
+      <Text style={s.secao}>Repasses por dia (Pix)</Text>
+      {repasses.length === 0 ? (
+        <Text style={s.txt}>Nenhuma loja cadastrada.</Text>
+      ) : repasses.map((r) => (
+        <View key={r.loja_id} style={s.card}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text style={s.titulo}>{r.nome}</Text>
+            <Text style={{ fontWeight: 'bold', color: r.saldo > 0 ? '#C62828' : r.saldo < 0 ? '#2E7D32' : '#555' }}>
+              {r.saldo > 0 ? `Você paga R$ ${fmt(r.saldo)}` : r.saldo < 0 ? `A loja te paga R$ ${fmt(Math.abs(r.saldo))}` : 'Tudo acertado'}
+            </Text>
+          </View>
+          {r.dias.length === 0 ? (
+            <Text style={s.txt}>Sem pedidos entregues ainda.</Text>
+          ) : r.dias.slice(0, 7).map((d) => (
+            <View key={d.dia} style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
+              <Text style={s.txt}>{br(d.dia)} • {d.pedidos} pedido(s)</Text>
+              <Text style={s.txt}>
+                cupons R$ {fmt(d.cupons)} • comissão R$ {fmt(d.comissao)} • saldo R$ {fmt(d.saldo)}
+              </Text>
+            </View>
+          ))}
+          {r.dias.length > 7 && <Text style={[s.txt, { marginTop: 4, fontSize: 12 }]}>Mostrando os 7 dias mais recentes.</Text>}
+        </View>
+      ))}
 
       <Text style={s.secao}>Cupons</Text>
       {cupons.map((c) => (

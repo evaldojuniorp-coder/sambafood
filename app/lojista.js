@@ -24,6 +24,11 @@ const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const HORARIOS_PADRAO = Object.fromEntries(DIAS.map((_, i) => [String(i), { abre: '18:00', fecha: '23:00', fechado: false }]));
 
 const MOTIVOS_RECUSA = ['Acabou um item do pedido', 'Loja muito cheia agora', 'Endereço fora da área', 'Loja vai fechar'];
+const dataBR = (iso) => {
+  const d = new Date(new Date(iso).getTime() - 3 * 3600 * 1000);
+  return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
+};
+const fmt = (v) => Number(v || 0).toFixed(2).replace('.', ',');
 
 export default function LojistaScreen() {
   const router = useRouter();
@@ -78,6 +83,7 @@ export default function LojistaScreen() {
   // Contato: conversas com os clientes (pelo pedido)
   const [conversas, setConversas] = useState([]);
   const [conversaAberta, setConversaAberta] = useState(null);
+  const [acertosLoja, setAcertosLoja] = useState([]);
 
   useEffect(() => { iniciar(); }, []);
 
@@ -98,6 +104,8 @@ export default function LojistaScreen() {
       const { data: saldos } = await supabase.rpc('saldos_lojas');
       const meu = (saldos || []).find((x) => x.id === data.id);
       data = { ...data, saldo_carteira: meu ? meu.saldo_carteira : 0 };
+      const { data: acs } = await supabase.from('acertos').select('valor, criado_em').eq('loja_id', data.id).order('criado_em', { ascending: false }).limit(6);
+      setAcertosLoja(acs || []);
       setLoja(data);
       setNomeLoja(data.nome);
       setCategoriaLoja(data.categoria || 'Lanches');
@@ -683,9 +691,9 @@ export default function LojistaScreen() {
               <View style={[s.card, { borderLeftWidth: 5, borderLeftColor: Number(loja.saldo_carteira) < 0 ? '#C62828' : '#2E7D32' }]}>
                 <Text style={s.titulo}>
                   {Number(loja.saldo_carteira) < 0
-                    ? '💰 A pagar ao SambaFood'
+                    ? '💰 A pagar ao SambaFood (pendente)'
                     : Number(loja.saldo_carteira) > 0
-                    ? '💰 A receber do SambaFood'
+                    ? '💰 A receber do SambaFood (pendente)'
                     : '💰 Acerto com o SambaFood'}
                 </Text>
                 <Text style={s.saldo}>R$ {Math.abs(Number(loja.saldo_carteira) || 0).toFixed(2)}</Text>
@@ -702,6 +710,16 @@ export default function LojistaScreen() {
                 <Text style={[s.txt, { marginTop: 6 }]}>
                   Vendas pagas pelo app (Pix ou cartão) caem na hora na sua conta Mercado Pago.
                 </Text>
+                {acertosLoja.length > 0 && (
+                  <View style={{ marginTop: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#eee' }}>
+                    <Text style={[s.txt, { fontWeight: 'bold', color: '#222' }]}>Últimos acertos</Text>
+                    {acertosLoja.map((a) => (
+                      <Text key={a.criado_em} style={s.txt}>
+                        {dataBR(a.criado_em)} • {Number(a.valor) >= 0 ? `recebido R$ ${fmt(Math.abs(Number(a.valor)))}` : `pago R$ ${fmt(Math.abs(Number(a.valor)))}`}
+                      </Text>
+                    ))}
+                  </View>
+                )}
               </View>
             )}
 
