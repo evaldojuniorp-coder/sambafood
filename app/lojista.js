@@ -16,6 +16,7 @@ import ComoFuncionaCobranca from '../components/ComoFuncionaCobranca';
 import MensalidadeLoja from '../components/MensalidadeLoja';
 import ExtratoLoja from '../components/ExtratoLoja';
 import ContaLegal from '../components/ContaLegal';
+import GruposOpcoes from '../components/GruposOpcoes';
 import { abrirWhatsApp, EMAIL_SUPORTE } from '../lib/contato';
 import { COLUNAS_LOJA, LINK_ENTREGADOR, textoAdicionais, SETORES_SUGERIDOS, CATEGORIAS_LOJA, iconeCategoria } from '../lib/lojas';
 import { linkDaLoja } from '../lib/links';
@@ -69,6 +70,7 @@ export default function LojistaScreen() {
   const [salvandoProduto, setSalvandoProduto] = useState(false);
   const [adicionais, setAdicionais] = useState({}); // produto_id -> [adicionais]
   const [prodAdicionaisAberto, setProdAdicionaisAberto] = useState(null);
+  const [prodOpcoesAberto, setProdOpcoesAberto] = useState(null); // editor de grupos de opções (pizza)
   const [addNome, setAddNome] = useState('');
   const [addPreco, setAddPreco] = useState('');
   const [pedidos, setPedidos] = useState([]);
@@ -664,6 +666,10 @@ export default function LojistaScreen() {
                       <Text style={s.txtBranco}>Adicionais ({(adicionais[prod.id] || []).length})</Text>
                     </TouchableOpacity>
                   </View>
+                  <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#6A1B9A', marginTop: 8, alignSelf: 'flex-start' }]} onPress={() => setProdOpcoesAberto(prodOpcoesAberto === prod.id ? null : prod.id)}>
+                    <Text style={s.txtBranco}>🍕 Opções / Pizza (tamanho, sabores, massa, borda)</Text>
+                  </TouchableOpacity>
+                  {prodOpcoesAberto === prod.id && <GruposOpcoes produto={prod} lojaId={loja.id} onMudou={() => carregarProdutos(loja.id)} />}
                   {prodAdicionaisAberto === prod.id && (
                     <View style={s.boxItens}>
                       {(adicionais[prod.id] || []).map((a) => (

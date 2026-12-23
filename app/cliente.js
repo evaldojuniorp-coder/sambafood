@@ -16,6 +16,7 @@ import { EMAIL_SUPORTE } from '../lib/contato';
 import { CHAVE_LOJA_PENDENTE } from '../lib/links';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { COLUNAS_LOJA, definirCobranca, lojaVisivel, textoAdicionais, setorProduto, categoriaLoja, iconeCategoria } from '../lib/lojas';
+import { mapaGrupos, calcularOpcoes, precoAPartirDe, temOpcoes, tamanhoEscolhido, maxDoGrupo, precoOpcao, fracao } from '../lib/opcoes';
 import { registrarAvisosCliente, desligarAvisosCliente } from '../lib/notificacoes';
 import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido, comAbertaAgora, tempoEstimado } from '../lib/calculos';
 
@@ -134,6 +135,9 @@ export default function ClienteScreen() {
   const [modalProd, setModalProd] = useState(null);
   const [cartaoPedido, setCartaoPedido] = useState(null); // { id, chave, valor, email } com o formulário de cartão aberto
   const [selAdicionais, setSelAdicionais] = useState({}); // adicional_id -> quantidade
+  const [gruposPorProduto, setGruposPorProduto] = useState({}); // produto_id -> [grupos de opções]
+  const [selOpcoes, setSelOpcoes] = useState({}); // grupo_id -> [opcao_id]
+  const [passo, setPasso] = useState(0); // passo da montagem (pizza): 1 grupo por tela, depois o resumo
   const [setorAtivo, setSetorAtivo] = useState('Todos');
   const [avaliacoes, setAvaliacoes] = useState([]);
   const [verTodasAval, setVerTodasAval] = useState(false);
@@ -389,7 +393,10 @@ export default function ClienteScreen() {
     const mapa = {};
     (adds || []).forEach((a) => { (mapa[a.produto_id] = mapa[a.produto_id] || []).push(a); });
     setAdicionaisPorProduto(mapa);
-    return { produtos: data || [], adicionais: mapa };
+    const { data: grs } = await supabase.from('produto_grupos').select('*, grupo_opcoes(*)').eq('loja_id', loja.id);
+    const grupos = mapaGrupos(grs);
+    setGruposPorProduto(grupos);
+    return { produtos: data || [], adicionais: mapa, grupos };
   }
 
   // "Pedir de novo": monta o carrinho com os itens do pedido antigo, pelos preços de hoje
@@ -406,25 +413,33 @@ export default function ClienteScreen() {
     const loja = await buscarLojaVisivel(p.loja_id);
     if (!loja) return avisar('Loja indisponível', `${p.lojas?.nome || 'Esta loja'} não está recebendo pedidos pelo SambaFood agora.`);
 
-    const { produtos: prods, adicionais } = await abrirLoja(loja);
+    const { produtos: prods, adicionais, grupos } = await abrirLoja(loja);
     const novo = [];
     const fora = [];
     itens.forEach((i) => {
       const prod = prods.find((x) => x.id === i.produto_id);
       if (!prod) return fora.push(i.nome_produto);
       const adds = [];
-      (i.adicionais || []).forEach((a) => {
+      // Opções (pizza): refaz a escolha e confere com o cardápio de hoje
+      const gruposProd = grupos[prod.id] || [];
+      const selAnt = {};
+      (i.adicionais || []).filter((a) => a.grupo_id).forEach((a) => { (selAnt[a.grupo_id] = selAnt[a.grupo_id] || []).push(a.id); });
+      const calc = calcularOpcoes(gruposProd, selAnt);
+      const opcoesOk = gruposProd.length === 0 || (!calc.erro && calc.lista.length === (i.adicionais || []).filter((a) => a.grupo_id).length);
+      if (!opcoesOk) return fora.push(prod.nome);
+      (i.adicionais || []).filter((a) => !a.grupo_id).forEach((a) => {
         const atual = (adicionais[prod.id] || []).find((x) => x.id === a.id);
         if (!atual) return fora.push(`${a.nome} (adicional de ${prod.nome})`);
         adds.push({ id: atual.id, nome: atual.nome, preco: Number(atual.preco), qtd: Number(a.qtd) || 1 });
       });
       const obs = String(i.observacao || '').trim();
-      const chave = `${prod.id}|${adds.map((a) => `${a.id}x${a.qtd}`).sort().join(',')}|${obs}`;
-      const preco = Number(prod.preco) + adds.reduce((acc, a) => acc + a.preco * a.qtd, 0);
+      const opcoes = calc.lista.map((o) => o.id);
+      const chave = `${prod.id}|${opcoes.join(',')}|${adds.map((a) => `${a.id}x${a.qtd}`).sort().join(',')}|${obs}`;
+      const preco = Number(prod.preco) + calc.preco + adds.reduce((acc, a) => acc + a.preco * a.qtd, 0);
       const qtd = Math.max(1, Number(i.quantidade) || 1);
       const igual = novo.find((x) => x.chave === chave);
       if (igual) igual.qtd += qtd;
-      else novo.push({ ...prod, chave, preco, adicionais: adds, observacao: obs, qtd });
+      else novo.push({ ...prod, chave, preco, adicionais: [...calc.lista, ...adds], opcoes, observacao: obs, qtd });
     });
     setCarrinho(novo);
     setAba('lojas'); setChatPedido(null); setBusca(''); setResultado(null);
@@ -444,6 +459,37 @@ export default function ClienteScreen() {
     setModalProd(prod);
     setSelAdicionais({});
     setObsItem('');
+    setPasso(0);
+    // Já deixa marcada a 1ª opção dos grupos obrigatórios de escolha única (ex.: massa tradicional, sem borda) — menos o tamanho
+    const pre = {};
+    (gruposPorProduto[prod.id] || []).forEach((g) => {
+      if (!g.eh_tamanho && !g.segue_tamanho && g.min === 1 && g.max === 1 && g.opcoes.length > 0 && precoOpcao(g.opcoes[0]) === 0) pre[g.id] = [g.opcoes[0].id];
+    });
+    setSelOpcoes(pre);
+  }
+
+  // Marca/desmarca uma opção respeitando o máximo do grupo (o de sabores segue o tamanho)
+  function escolherOpcao(prod, g, o) {
+    const grupos = gruposPorProduto[prod.id] || [];
+    setSelOpcoes((prev) => {
+      const atual = prev[g.id] || [];
+      let novo = { ...prev };
+      if (g.eh_tamanho || maxDoGrupo(g, tamanhoEscolhido(grupos, prev)) === 1) {
+        novo[g.id] = atual.includes(o.id) && g.min === 0 ? [] : [o.id];
+      } else if (atual.includes(o.id)) {
+        novo[g.id] = atual.filter((x) => x !== o.id);
+      } else {
+        const max = maxDoGrupo(g, tamanhoEscolhido(grupos, prev));
+        if (atual.length >= max) return prev;
+        novo[g.id] = [...atual, o.id];
+      }
+      // Trocou o tamanho: corta sabores além do novo limite
+      if (g.eh_tamanho) {
+        const tam = tamanhoEscolhido(grupos, novo);
+        grupos.filter((x) => x.segue_tamanho).forEach((x) => { novo[x.id] = (novo[x.id] || []).slice(0, maxDoGrupo(x, tam)); });
+      }
+      return novo;
+    });
   }
 
   function confirmarItem() {
@@ -452,11 +498,14 @@ export default function ClienteScreen() {
       .filter((a) => (selAdicionais[a.id] || 0) > 0)
       .map((a) => ({ id: a.id, nome: a.nome, preco: Number(a.preco), qtd: selAdicionais[a.id] }));
     const obs = obsItem.trim();
-    const chave = `${prod.id}|${adds.map((a) => `${a.id}x${a.qtd}`).sort().join(',')}|${obs}`;
-    const preco = Number(prod.preco) + adds.reduce((acc, a) => acc + a.preco * a.qtd, 0);
+    const calc = calcularOpcoes(gruposPorProduto[prod.id] || [], selOpcoes);
+    if (calc.erro) return avisar('Falta escolher', calc.erro + '.');
+    const opcoes = calc.lista.map((o) => o.id);
+    const chave = `${prod.id}|${opcoes.join(',')}|${adds.map((a) => `${a.id}x${a.qtd}`).sort().join(',')}|${obs}`;
+    const preco = Number(prod.preco) + calc.preco + adds.reduce((acc, a) => acc + a.preco * a.qtd, 0);
     setCarrinho((prev) => {
       if (prev.find((i) => i.chave === chave)) return prev.map((i) => (i.chave === chave ? { ...i, qtd: i.qtd + 1 } : i));
-      return [...prev, { ...prod, chave, preco, adicionais: adds, observacao: obs, qtd: 1 }];
+      return [...prev, { ...prod, chave, preco, adicionais: [...calc.lista, ...adds], opcoes, observacao: obs, qtd: 1 }];
     });
     setModalProd(null);
   }
@@ -593,7 +642,8 @@ export default function ClienteScreen() {
         produto_id: i.id,
         quantidade: i.qtd,
         observacao: i.observacao || null,
-        adicionais: (i.adicionais || []).map((a) => ({ id: a.id, qtd: a.qtd || 1 })),
+        adicionais: (i.adicionais || []).filter((a) => !a.grupo_id).map((a) => ({ id: a.id, qtd: a.qtd || 1 })),
+        opcoes: i.opcoes || [],
       })),
     });
 
@@ -724,7 +774,12 @@ export default function ClienteScreen() {
     : catFiltro === 'Favoritos' ? lojas.filter((l) => favoritos.includes(l.id))
     : lojas.filter((l) => categoriaLoja(l) === catFiltro);
 
-  const setores = [...new Set(produtos.map(setorProduto))].sort((a, b) => (a === 'Outros') - (b === 'Outros'));
+  // Produto com tamanhos e sem setor vai para "Pizzas"; Pizzas aparece primeiro, Outros por último
+  const setorDoProduto = (prod) => {
+    const st = setorProduto(prod);
+    return st === 'Outros' && (gruposPorProduto[prod.id] || []).some((g) => g.eh_tamanho && g.opcoes.length) ? 'Pizzas' : st;
+  };
+  const setores = [...new Set(produtos.map(setorDoProduto))].sort((a, b) => (a === 'Outros') - (b === 'Outros') || (b === 'Pizzas') - (a === 'Pizzas'));
 
   // Mensagens novas da loja/motoboy que o cliente ainda não abriu
   function naoLidas(p) {
@@ -922,7 +977,7 @@ export default function ClienteScreen() {
             {setores.filter((st) => setorAtivo === 'Todos' || setorAtivo === st).map((st) => (
               <View key={st}>
                 {setores.length > 1 && <Text style={s.tituloSetor}>{st}</Text>}
-            {produtos.filter((prod) => setorProduto(prod) === st).map((prod) => {
+            {produtos.filter((prod) => setorDoProduto(prod) === st).map((prod) => {
               const qtdNoCarrinho = carrinho.filter((i) => i.id === prod.id).reduce((acc, i) => acc + i.qtd, 0);
               const noCarrinho = qtdNoCarrinho > 0 ? { qtd: qtdNoCarrinho } : null;
               return (
@@ -932,7 +987,9 @@ export default function ClienteScreen() {
                     <View style={{ flex: 1 }}>
                       <Text style={s.titulo}>{prod.nome}</Text>
                       <Text style={s.txt}>{prod.descricao}</Text>
-                      <Text style={s.preco}>R$ {Number(prod.preco).toFixed(2)}</Text>
+                      <Text style={s.preco}>
+                        {temOpcoes(gruposPorProduto[prod.id]) ? `a partir de R$ ${precoAPartirDe(prod, gruposPorProduto[prod.id]).toFixed(2)}` : `R$ ${Number(prod.preco).toFixed(2)}`}
+                      </Text>
                     </View>
                     <View style={s.rowGap}>
                       {noCarrinho && (
@@ -1244,9 +1301,80 @@ export default function ClienteScreen() {
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
           {modalProd && (
             <View style={{ backgroundColor: '#FFF', borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: 20, maxHeight: '85%' }}>
+              {(() => {
+                const grupos = (gruposPorProduto[modalProd.id] || []).filter((g) => g.opcoes.length > 0);
+                const calc = calcularOpcoes(grupos, selOpcoes);
+                const tam = tamanhoEscolhido(grupos, selOpcoes);
+                const precoAdds = (adicionaisPorProduto[modalProd.id] || []).reduce((acc, a) => acc + Number(a.preco) * (selAdicionais[a.id] || 0), 0);
+                const total = Number(modalProd.preco) + calc.preco + precoAdds;
+                const g = passo < grupos.length ? grupos[passo] : null;
+                if (g) {
+                  // Uma tela por grupo: 1 Tamanho, 2 Sabores, 3 Massa, 4 Borda...
+                  const escolhidas = selOpcoes[g.id] || [];
+                  const max = maxDoGrupo(g, tam);
+                  const unica = g.eh_tamanho || max === 1;
+                  const sabores = g.segue_tamanho || g.tipo_preco !== 'soma';
+                  const ok = escolhidas.length >= g.min && escolhidas.length <= max;
+                  const regra = g.min === 0 ? (unica ? 'Opcional' : `Opcional • até ${max}`)
+                    : unica ? 'Obrigatório • escolha 1' : g.min === max ? `Obrigatório • escolha ${max}` : `Obrigatório • escolha de ${g.min} a ${max}`;
+                  return (
+                    <ScrollView>
+                      <Text style={s.txt}>Passo {passo + 1} de {grupos.length}</Text>
+                      <Text style={s.titulo}>{modalProd.nome}</Text>
+                      <View style={[s.rowBetween, { marginTop: 10 }]}>
+                        <Text style={[s.txtEscuro, { fontWeight: 'bold', fontSize: 16 }]}>{g.nome}</Text>
+                        <Text style={s.txt}>{regra}</Text>
+                      </View>
+                      {sabores && max > 1 && (
+                        <Text style={s.txt}>
+                          {escolhidas.length > 1 ? `${escolhidas.length} sabores: cada um é ${fracao(escolhidas.length)} da pizza` : `Até ${max} sabores neste tamanho`}
+                          {g.tipo_preco === 'maior' ? ' • cobra o sabor mais caro' : g.tipo_preco === 'media' ? ' • cobra a média dos sabores' : ''}
+                        </Text>
+                      )}
+                      {g.opcoes.map((o) => {
+                        const marcado = escolhidas.includes(o.id);
+                        const preco = precoOpcao(o, tam?.id);
+                        const cheio = !marcado && !unica && escolhidas.length >= max;
+                        const det = g.eh_tamanho
+                          ? [o.pedacos ? `${o.pedacos} pedaços` : null, (Number(o.max_sabores) || 1) > 1 ? `até ${o.max_sabores} sabores` : '1 sabor'].filter(Boolean).join(' • ')
+                          : null;
+                        return (
+                          <TouchableOpacity key={o.id} disabled={cheio} onPress={() => escolherOpcao(modalProd, g, o)}
+                            style={[s.rowBetween, { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#EEE', opacity: cheio ? 0.4 : 1 }]}>
+                            <View style={{ flex: 1 }}>
+                              <Text style={s.txtEscuro}>{sabores && marcado && escolhidas.length > 1 ? `${fracao(escolhidas.length)} ` : ''}{o.nome}</Text>
+                              {det ? <Text style={s.txt}>{det}</Text> : null}
+                              {preco > 0 && <Text style={s.txt}>{g.eh_tamanho || sabores ? '' : '+ '}R$ {preco.toFixed(2)}</Text>}
+                              {sabores && !tam && o.precos_por_tamanho && Object.keys(o.precos_por_tamanho).length > 0 && (
+                                <Text style={s.txt}>
+                                  {(grupos.find((x) => x.eh_tamanho)?.opcoes || []).filter((t) => o.precos_por_tamanho[t.id] != null).map((t) => `${t.nome} R$ ${precoOpcao(o, t.id).toFixed(2)}`).join(' • ')}
+                                </Text>
+                              )}
+                            </View>
+                            <View style={{ width: 22, height: 22, borderRadius: unica ? 11 : 4, borderWidth: 2, borderColor: '#EA1D2C', backgroundColor: marcado ? '#EA1D2C' : '#FFF' }} />
+                          </TouchableOpacity>
+                        );
+                      })}
+                      <TouchableOpacity style={[s.btnPrincipal, !ok && { opacity: 0.5 }]} disabled={!ok} onPress={() => setPasso(passo + 1)}>
+                        <Text style={s.txtBranco}>{ok ? `Continuar • R$ ${total.toFixed(2)}` : g.min > 1 ? `Escolha ${g.min} para continuar` : 'Escolha para continuar'}</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity style={{ padding: 12, alignItems: 'center' }} onPress={() => (passo > 0 ? setPasso(passo - 1) : setModalProd(null))}>
+                        <Text style={s.txtEscuro}>{passo > 0 ? 'Voltar' : 'Cancelar'}</Text>
+                      </TouchableOpacity>
+                    </ScrollView>
+                  );
+                }
+                return (
               <ScrollView>
                 <Text style={s.titulo}>{modalProd.nome}</Text>
-                <Text style={s.preco}>R$ {Number(modalProd.preco).toFixed(2)}</Text>
+                {grupos.length > 0 ? (
+                  <View style={{ marginTop: 6 }}>
+                    <Text style={[s.txt, { fontWeight: 'bold' }]}>Resumo:</Text>
+                    <Text style={s.txtEscuro}>{textoAdicionais(calc.lista)}</Text>
+                  </View>
+                ) : (
+                  <Text style={s.preco}>R$ {Number(modalProd.preco).toFixed(2)}</Text>
+                )}
                 {(adicionaisPorProduto[modalProd.id] || []).length > 0 && (
                   <Text style={[s.txt, { fontWeight: 'bold', marginTop: 12 }]}>Adicionais:</Text>
                 )}
@@ -1274,14 +1402,14 @@ export default function ClienteScreen() {
                 <Text style={[s.txt, { fontWeight: 'bold', marginTop: 12 }]}>Observação:</Text>
                 <TextInput style={s.input} placeholder="Ex.: sem cebola, ponto da carne..." value={obsItem} onChangeText={setObsItem} maxLength={140} />
                 <TouchableOpacity style={s.btnPrincipal} onPress={confirmarItem}>
-                  <Text style={s.txtBranco}>
-                    Adicionar • R$ {(Number(modalProd.preco) + (adicionaisPorProduto[modalProd.id] || []).reduce((acc, a) => acc + Number(a.preco) * (selAdicionais[a.id] || 0), 0)).toFixed(2)}
-                  </Text>
+                  <Text style={s.txtBranco}>Adicionar • R$ {total.toFixed(2)}</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={{ padding: 12, alignItems: 'center' }} onPress={() => setModalProd(null)}>
-                  <Text style={s.txtEscuro}>Cancelar</Text>
+                <TouchableOpacity style={{ padding: 12, alignItems: 'center' }} onPress={() => (grupos.length > 0 ? setPasso(grupos.length - 1) : setModalProd(null))}>
+                  <Text style={s.txtEscuro}>{grupos.length > 0 ? 'Voltar' : 'Cancelar'}</Text>
                 </TouchableOpacity>
               </ScrollView>
+                );
+              })()}
             </View>
           )}
         </View>
