@@ -26,3 +26,12 @@ end $$;
 drop trigger if exists validar_retirada on public.pedidos;
 create trigger validar_retirada before insert on public.pedidos
 for each row execute function public.validar_retirada();
+
+-- Retirada não tem endereço nem GPS do cliente: colunas aceitam vazio, mas entrega continua exigindo
+alter table public.pedidos alter column endereco_entrega drop not null;
+alter table public.pedidos alter column cliente_lat drop not null;
+alter table public.pedidos alter column cliente_lng drop not null;
+do $$ begin
+  alter table public.pedidos add constraint pedidos_entrega_tem_endereco_chk
+    check (tipo_entrega = 'retirada' or (endereco_entrega is not null and cliente_lat is not null and cliente_lng is not null));
+exception when duplicate_object then null; end $$;
