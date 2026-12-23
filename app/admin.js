@@ -148,8 +148,11 @@ export default function AdminScreen() {
         if (parteApp < 0) d.saldo += -parteApp;
       }
     });
+    const corteRepasses = somarDias(hojeBR(), -7);
     const listaRepasses = (listaLojas || []).map((l) => {
-      const dias = Object.values(porLojaDia[l.id] || {}).sort((a, b) => (a.dia < b.dia ? 1 : -1));
+      const dias = Object.values(porLojaDia[l.id] || {})
+        .filter((d) => d.dia >= corteRepasses)
+        .sort((a, b) => (a.dia < b.dia ? 1 : -1));
       return { loja_id: l.id, nome: l.nome, saldo: Number(saldoPorLoja[l.id]) || 0, dias };
     });
     setRepasses(listaRepasses);
@@ -337,8 +340,8 @@ export default function AdminScreen() {
             </Text>
           </View>
           {r.dias.length === 0 ? (
-            <Text style={s.txt}>Sem pedidos entregues ainda.</Text>
-          ) : r.dias.slice(0, 7).map((d) => (
+            <Text style={s.txt}>Sem pedidos entregues nos últimos 7 dias.</Text>
+          ) : r.dias.map((d) => (
             <View key={d.dia} style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
               <Text style={s.txt}>{br(d.dia)} • {d.pedidos} pedido(s)</Text>
               <Text style={s.txt}>
@@ -346,7 +349,6 @@ export default function AdminScreen() {
               </Text>
             </View>
           ))}
-          {r.dias.length > 7 && <Text style={[s.txt, { marginTop: 4, fontSize: 12 }]}>Mostrando os 7 dias mais recentes.</Text>}
         </View>
       ))}
 
