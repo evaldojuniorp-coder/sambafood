@@ -15,7 +15,7 @@ import ContaLegal from '../components/ContaLegal';
 import { EMAIL_SUPORTE } from '../lib/contato';
 import { CHAVE_LOJA_PENDENTE } from '../lib/links';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { COLUNAS_LOJA, definirCobranca, lojaVisivel, textoAdicionais, setorProduto, categoriaLoja, iconeCategoria } from '../lib/lojas';
+import { COLUNAS_LOJA, definirCobranca, lojaVisivel, textoAdicionais, setorProduto, categoriaLoja, iconeCategoria, fazEntrega, soRetirada } from '../lib/lojas';
 import { mapaGrupos, calcularOpcoes, precoAPartirDe, temOpcoes, tamanhoEscolhido, maxDoGrupo, precoOpcao, fracao } from '../lib/opcoes';
 import { registrarAvisosCliente, desligarAvisosCliente } from '../lib/notificacoes';
 import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido, comAbertaAgora, tempoEstimado } from '../lib/calculos';
@@ -385,6 +385,7 @@ export default function ClienteScreen() {
     setCupomAplicado(null);
     setSetorAtivo('Todos');
     setMetodoPagamento(loja.mp_conectado ? 'pix_online' : 'entrega');
+    setTipoEntrega(soRetirada(loja) ? 'retirada' : 'entrega');
     setAvaliacoes([]); setVerTodasAval(false);
     supabase.rpc('avaliacoes_loja', { p_loja: loja.id }).then(({ data: av }) => { if (av) setAvaliacoes(av); });
     const { data } = await supabase.from('produtos').select('*').eq('loja_id', loja.id).eq('disponivel', true);
@@ -592,7 +593,8 @@ export default function ClienteScreen() {
     if (metodoPagamento !== 'entrega' && !lojaSelecionada.mp_conectado) {
       return avisar('Pagamento online indisponível', 'Esta loja ainda só aceita pagamento na entrega.');
     }
-    const retirada = tipoEntrega === 'retirada' && !!lojaSelecionada.aceita_retirada;
+    const retirada = (tipoEntrega === 'retirada' || !fazEntrega(lojaSelecionada)) && !!lojaSelecionada.aceita_retirada;
+    if (!retirada && !fazEntrega(lojaSelecionada)) return avisar('Entrega indisponível', 'Esta loja não faz entrega no momento.');
     if (!retirada && !endereco.trim()) {
       return avisar('Falta o endereço', 'Digite o endereço de entrega (rua, número e bairro).');
     }
@@ -650,6 +652,7 @@ export default function ClienteScreen() {
     if (error || !pedidoCriado?.id) {
       const msg = error?.message || '';
       const m = msg.toLowerCase();
+      if (m.includes('não faz entrega')) return avisar('Entrega indisponível', 'Esta loja agora só aceita retirada no local. Abra a loja de novo e escolha retirada.');
       if (m.includes('retirada')) return avisar('Retirada indisponível', 'Esta loja não aceita mais retirada no local. Escolha entrega.');
       if (m.includes('cupom')) { setCupomAplicado(null); return avisar('Problema com o cupom', msg + '. O cupom foi retirado; tente finalizar de novo.'); }
       if (m.includes('fetch') || m.includes('network')) return avisar('Sem conexão', 'Verifique sua internet e tente de novo.');
@@ -796,7 +799,7 @@ export default function ClienteScreen() {
 
   // Cálculos dinâmicos para exibir no resumo do carrinho
   const subtotalAtual = carrinho.reduce((acc, i) => acc + Number(i.preco) * i.qtd, 0);
-  const retiradaAtual = tipoEntrega === 'retirada' && !!lojaSelecionada?.aceita_retirada;
+  const retiradaAtual = (tipoEntrega === 'retirada' || !fazEntrega(lojaSelecionada)) && !!lojaSelecionada?.aceita_retirada;
   const distAtual = !retiradaAtual && lojaSelecionada && latCliente ? calcularDistanciaKm(lojaSelecionada.latitude, lojaSelecionada.longitude, latCliente, lngCliente) : 0;
   const freteAtual = retiradaAtual ? { valor: 0, dentroDoRaio: true } : lojaSelecionada ? calcularFreteLoja(lojaSelecionada, subtotalAtual, distAtual) : { valor: 0, dentroDoRaio: true };
   const resumoAtual = calcularResumoPedido({
@@ -917,7 +920,10 @@ export default function ClienteScreen() {
                   <Text style={s.txt}>
                     {l.nota_qtd > 0 ? `⭐ ${Number(l.nota_media).toFixed(1).replace('.', ',')} (${l.nota_qtd})` : '✨ Novo'} • 🕒 {tempoEstimado(l, latCliente ? calcularDistanciaKm(l.latitude, l.longitude, latCliente, lngCliente) : null)}
                   </Text>
-                  <Text style={s.txt}>{l.categoria} • {l.tipo_frete === 'fixo' ? `Entrega R$ ${Number(l.frete_fixo_valor).toFixed(2)}` : `Entrega a partir de R$ ${Number(l.frete_base_valor).toFixed(2)}`}{l.aceita_retirada ? ' • 🏃 Retirada' : ''}</Text>
+                  <Text style={s.txt}>{l.categoria} • {soRetirada(l)
+                    ? `📍 ${latCliente ? `${calcularDistanciaKm(l.latitude, l.longitude, latCliente, lngCliente)} km` : 'Retirar na loja'}`
+                    : `${l.tipo_frete === 'fixo' ? `Entrega R$ ${Number(l.frete_fixo_valor).toFixed(2)}` : `Entrega a partir de R$ ${Number(l.frete_base_valor).toFixed(2)}`}${l.aceita_retirada ? ' • 🏃 Retirada' : ''}`}</Text>
+                  {soRetirada(l) && <Text style={[s.badge, { alignSelf: 'flex-start', marginTop: 4, backgroundColor: '#FFF3E0', color: '#E65100' }]}>SÓ RETIRADA</Text>}
                 </View>
               </TouchableOpacity>
             ))}
@@ -936,6 +942,7 @@ export default function ClienteScreen() {
             </TouchableOpacity>
 
             <Text style={s.tituloGrande}>{lojaSelecionada.nome}</Text>
+            {soRetirada(lojaSelecionada) && <Text style={[s.badge, { alignSelf: 'flex-start', marginBottom: 6, backgroundColor: '#FFF3E0', color: '#E65100' }]}>SÓ RETIRADA</Text>}
             <Text style={[s.txt, { marginBottom: 10 }]}>
               {lojaSelecionada.nota_qtd > 0 ? `⭐ ${Number(lojaSelecionada.nota_media).toFixed(1).replace('.', ',')} (${lojaSelecionada.nota_qtd} avaliações)` : '✨ Loja nova'} • 🕒 {retiradaAtual ? 'Retirada em ' + tempoEstimado(lojaSelecionada, 0, true) : tempoEstimado(lojaSelecionada, latCliente ? distAtual : null)}
             </Text>
@@ -1029,7 +1036,10 @@ export default function ClienteScreen() {
                 ))}
                 <View style={{ height: 12 }} />
 
-                {lojaSelecionada.aceita_retirada && (
+                {soRetirada(lojaSelecionada) && (
+                  <Text style={[s.txt, { fontWeight: 'bold', marginBottom: 6 }]}>🏃 Esta loja só atende retirada no local{latCliente ? ` (fica a ${calcularDistanciaKm(lojaSelecionada.latitude, lojaSelecionada.longitude, latCliente, lngCliente)} km)` : ''}.</Text>
+                )}
+                {lojaSelecionada.aceita_retirada && fazEntrega(lojaSelecionada) && (
                   <View style={[s.rowGap, { marginBottom: 10 }]}>
                     {[{ id: 'entrega', label: '🛵 Entrega' }, { id: 'retirada', label: '🏃 Retirar no local' }].map((t) => (
                       <TouchableOpacity key={t.id} style={[s.btnPag, tipoEntrega === t.id && s.btnPagAtivo]} onPress={() => setTipoEntrega(t.id)}>

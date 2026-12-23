@@ -48,6 +48,7 @@ export default function LojistaScreen() {
   const [aberta, setAberta] = useState(true);
   const [horarioAuto, setHorarioAuto] = useState(false);
   const [aceitaRetirada, setAceitaRetirada] = useState(false);
+  const [aceitaEntrega, setAceitaEntrega] = useState(true);
   const [tempoPreparo, setTempoPreparo] = useState('30');
   const [logoLoja, setLogoLoja] = useState(null);
   const [horarios, setHorarios] = useState(HORARIOS_PADRAO);
@@ -99,6 +100,21 @@ export default function LojistaScreen() {
     setCarregando(false);
   }
 
+  // Chaves "Oferecer entrega" / "Oferecer retirada": salvam na hora
+  async function mudarAtendimento(tipo, valor) {
+    const entrega = tipo === 'entrega' ? valor : aceitaEntrega;
+    const retirada = tipo === 'retirada' ? valor : aceitaRetirada;
+    if (!entrega && !retirada) return avisar('Atenção', 'Deixe pelo menos entrega ou retirada ligada.');
+    if (tipo === 'entrega') setAceitaEntrega(valor); else setAceitaRetirada(valor);
+    if (!loja) return;
+    const { error } = await supabase.from('lojas').update({ aceita_entrega: entrega, aceita_retirada: retirada }).eq('id', loja.id);
+    if (error) {
+      if (tipo === 'entrega') setAceitaEntrega(!valor); else setAceitaRetirada(!valor);
+      return avisar('Erro', error.message);
+    }
+    setLoja((l) => (l ? { ...l, aceita_entrega: entrega, aceita_retirada: retirada } : l));
+  }
+
   async function carregarLoja(uid) {
     const { data: dados } = await supabase.from('lojas').select(COLUNAS_LOJA).eq('dono_id', uid).single();
     let data = dados;
@@ -116,6 +132,7 @@ export default function LojistaScreen() {
       setAberta(data.aberta);
       setHorarioAuto(!!data.horario_auto);
       setAceitaRetirada(!!data.aceita_retirada);
+      setAceitaEntrega(data.aceita_entrega !== false);
       setTempoPreparo(String(data.tempo_preparo_min ?? 30));
       setLogoLoja(data.logo_url || null);
       setHorarios(data.horarios || Object.fromEntries(DIAS.map((_, i) => [String(i), { abre: data.horario_abre || '18:00', fecha: data.horario_fecha || '23:00', fechado: false }])));
@@ -273,7 +290,7 @@ export default function LojistaScreen() {
     const dados = {
       dono_id: userId, nome: nomeLoja.trim(), categoria: categoriaLoja.trim(),
       latitude: latLoja, longitude: lngLoja, aberta,
-      horario_auto: horarioAuto, horarios, aceita_retirada: aceitaRetirada,
+      horario_auto: horarioAuto, horarios, aceita_retirada: aceitaRetirada, aceita_entrega: aceitaEntrega,
       tipo_frete: tipoFrete,
       frete_fixo_valor: parseFloat(freteFixoValor.replace(',', '.')) || 0,
       frete_gratis_acima: freteGratisAcima ? parseFloat(freteGratisAcima.replace(',', '.')) : null,
@@ -752,6 +769,24 @@ export default function LojistaScreen() {
             <View style={s.card}>
               <Text style={s.titulo}>🏪 Dados da Loja</Text>
               {loja ? (
+                <View style={{ backgroundColor: '#F7F7F7', borderRadius: 8, padding: 10, marginBottom: 12 }}>
+                  <View style={s.rowBetween}>
+                    <Text style={[s.txt, { fontWeight: 'bold', flex: 1 }]}>🛵 Oferecer entrega</Text>
+                    <Switch value={aceitaEntrega} onValueChange={(v) => mudarAtendimento('entrega', v)} />
+                  </View>
+                  <View style={s.rowBetween}>
+                    <Text style={[s.txt, { fontWeight: 'bold', flex: 1 }]}>🏃 Oferecer retirada</Text>
+                    <Switch value={aceitaRetirada} onValueChange={(v) => mudarAtendimento('retirada', v)} />
+                  </View>
+                  <Text style={[s.txt, { fontSize: 12 }]}>{aceitaEntrega && aceitaRetirada ? 'Cliente escolhe entrega ou retirada.' : aceitaEntrega ? 'Só entrega.' : 'Só retirada: a loja aparece para clientes de qualquer distância.'} Muda na hora.</Text>
+                </View>
+              ) : (
+                <View style={s.rowBetween}>
+                  <Text style={s.txt}>Cliente pode buscar no local (retirada):</Text>
+                  <Switch value={aceitaRetirada} onValueChange={setAceitaRetirada} />
+                </View>
+              )}
+              {loja ? (
                 <View style={[s.rowBetween, { marginBottom: 12 }]}>
                   {logoLoja ? <Image source={{ uri: logoLoja }} style={{ width: 72, height: 72, borderRadius: 36 }} /> : <View style={[{ width: 72, height: 72, borderRadius: 36 }, s.fotoVazia]}><Text style={s.txt}>Sem logo</Text></View>}
                   <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#1E88E5', flex: 1, marginLeft: 12, alignItems: 'center' }]} onPress={() => escolherImagem(setLogoLoja)}>
@@ -761,10 +796,6 @@ export default function LojistaScreen() {
               ) : null}
               <Text style={s.txt}>Tempo de preparo (minutos):</Text>
               <TextInput style={s.input} placeholder="Ex.: 30" keyboardType="number-pad" value={tempoPreparo} onChangeText={setTempoPreparo} maxLength={3} />
-              <View style={s.rowBetween}>
-                <Text style={s.txt}>Cliente pode buscar no local (retirada):</Text>
-                <Switch value={aceitaRetirada} onValueChange={setAceitaRetirada} />
-              </View>
               <View style={s.rowBetween}>
                 <Text style={s.txt}>Abrir e fechar sozinha pelo horário:</Text>
                 <Switch value={horarioAuto} onValueChange={setHorarioAuto} />

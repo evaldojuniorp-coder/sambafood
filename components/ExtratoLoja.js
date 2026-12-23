@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Share } from 'react-native';
 import { supabase } from '../lib/supabase';
 import { compartilhar } from '../lib/compartilhar';
+import { baixarPdfExtrato } from '../lib/extratoPdf';
 
 // Aba "Extrato" do lojista: vendas entregues no período, totais, mais vendidos e lista de pedidos.
 // Só lê pedidos e itens que já existem no banco (não cria tabela nem guarda nada novo).
@@ -39,6 +40,7 @@ export default function ExtratoLoja({ loja }) {
   const [pedidos, setPedidos] = useState([]);
   const [carregando, setCarregando] = useState(false);
   const [aberto, setAberto] = useState(null);
+  const [gerandoPdf, setGerandoPdf] = useState(false);
 
   useEffect(() => { if (loja?.id) carregar(); }, [loja?.id, periodo]);
 
@@ -47,7 +49,7 @@ export default function ExtratoLoja({ loja }) {
     const { ini, fim } = intervalo(periodo);
     const { data } = await supabase
       .from('pedidos')
-      .select('id, criado_em, status, metodo_pagamento, tipo_entrega, total_cliente, repasse_lojista, perfis(nome), pedido_itens(id, nome_produto, quantidade, preco_unitario)')
+      .select('id, criado_em, status, metodo_pagamento, tipo_entrega, total_cliente, repasse_lojista, comissao_app, taxa_conveniencia, desconto_cupom, cupom_codigo, cupom_pago_por, perfis(nome), pedido_itens(id, nome_produto, quantidade, preco_unitario)')
       .eq('loja_id', loja.id)
       .eq('status', 'entregue')
       .gte('criado_em', ini.toISOString())
@@ -75,7 +77,14 @@ export default function ExtratoLoja({ loja }) {
   }));
   const ranking = Object.entries(porProduto).sort((a, b) => b[1].qtd - a[1].qtd);
 
-  async function compartilhar() {
+  async function baixarPdf() {
+    setGerandoPdf(true);
+    const { ini, fim } = intervalo(periodo);
+    await baixarPdfExtrato({ loja, nomePeriodo: PERIODOS.find((x) => x.id === periodo)?.nome, ini, fim, pedidos });
+    setGerandoPdf(false);
+  }
+
+  async function compartilharTexto() {
     const nomePeriodo = PERIODOS.find((x) => x.id === periodo)?.nome;
     let txt = `Extrato ${loja.nome} - ${nomePeriodo}\n\n`;
     txt += `Pedidos entregues: ${qtd}\nFaturamento: R$ ${fmt(bruto)}\nSeu ganho líquido: R$ ${fmt(liquido)}\n`;
@@ -109,8 +118,11 @@ export default function ExtratoLoja({ loja }) {
             <View style={st.linha}><Text style={st.txt}>💳 Pago online</Text><Text style={st.valor}>R$ {fmt(online)}</Text></View>
             <View style={st.linha}><Text style={st.txt}>💵 Pago na entrega/retirada</Text><Text style={st.valor}>R$ {fmt(naEntrega)}</Text></View>
             <View style={st.linha}><Text style={st.txt}>Ticket médio</Text><Text style={st.valor}>R$ {fmt(ticket)}</Text></View>
+            <TouchableOpacity style={[st.btn, { backgroundColor: '#EA1D2C' }]} onPress={baixarPdf} disabled={gerandoPdf}>
+              <Text style={st.btnTxt}>{gerandoPdf ? 'Gerando PDF...' : '📄 Baixar PDF'}</Text>
+            </TouchableOpacity>
             {qtd > 0 && (
-              <TouchableOpacity style={st.btn} onPress={compartilhar}>
+              <TouchableOpacity style={st.btn} onPress={compartilharTexto}>
                 <Text style={st.btnTxt}>📤 Compartilhar extrato</Text>
               </TouchableOpacity>
             )}
