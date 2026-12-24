@@ -12,6 +12,7 @@ import ChatPedido from '../components/ChatPedido';
 import CartaoMercadoPago from '../components/CartaoMercadoPago';
 import MapaEntregador from '../components/MapaEntregador';
 import ContaLegal from '../components/ContaLegal';
+import CarrosselCupons from '../components/CarrosselCupons';
 import { EMAIL_SUPORTE } from '../lib/contato';
 import { CHAVE_LOJA_PENDENTE } from '../lib/links';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -893,14 +894,8 @@ export default function ClienteScreen() {
               </>
             )}
 
-            {!resultado && cuponsAtivos.length > 0 && <Text style={s.secao}>🎟️ Cupons</Text>}
-            {!resultado && cuponsAtivos.map((c) => (
-              <View key={c.id} style={[s.card, { borderLeftWidth: 5, borderLeftColor: '#2E7D32' }]}>
-                <Text style={s.titulo}>🎉 {c.codigo}</Text>
-                <Text style={s.txt}>R$ {Number(c.valor_desconto).toFixed(2)} de desconto em pedidos a partir de R$ {Number(c.pedido_minimo).toFixed(2)}.</Text>
-                <Text style={s.txt}>{c.loja_id ? `Só na loja ${c.lojas?.nome || ''}` : 'Vale em todas as lojas'} • digite o código ao finalizar.</Text>
-              </View>
-            ))}
+            {!resultado && cuponsAtivos.length > 0 && <Text style={s.secao}>🎟️ Cupons ({cuponsAtivos.length})</Text>}
+            {!resultado && <CarrosselCupons cupons={cuponsAtivos} />}
             {!resultado && categoriasHome.length > 0 && (
               <>
                 <Text style={s.secao}>Categorias</Text>
@@ -924,8 +919,8 @@ export default function ClienteScreen() {
             {!resultado && lojasFiltradas.map((l) => (
               <TouchableOpacity key={l.id} style={[s.card, { flexDirection: 'row', alignItems: 'center' }, !l.aberta && { opacity: 0.6 }]} onPress={() => abrirLoja(l)}>
                 {l.logo_url
-                  ? <Image source={{ uri: l.logo_url }} style={{ width: 60, height: 60, borderRadius: 30, marginRight: 12, backgroundColor: '#EEE' }} />
-                  : <View style={{ width: 60, height: 60, borderRadius: 30, marginRight: 12, backgroundColor: '#FFE5E7', justifyContent: 'center', alignItems: 'center' }}><Text style={{ fontSize: 24, fontWeight: 'bold', color: '#EA1D2C' }}>{(l.nome || '?').trim().charAt(0).toUpperCase()}</Text></View>}
+                  ? <Image source={{ uri: l.logo_url }} style={{ width: 64, height: 64, borderRadius: 16, marginRight: 12, backgroundColor: '#EEE' }} />
+                  : <View style={{ width: 64, height: 64, borderRadius: 16, marginRight: 12, backgroundColor: '#FFE5E7', justifyContent: 'center', alignItems: 'center' }}><Text style={{ fontSize: 24, fontWeight: 'bold', color: '#EA1D2C' }}>{(l.nome || '?').trim().charAt(0).toUpperCase()}</Text></View>}
                 <View style={{ flex: 1 }}>
                   <View style={s.rowBetween}>
                     <Text style={[s.titulo, { flex: 1 }]} numberOfLines={1}>{l.nome}</Text>
@@ -1463,7 +1458,7 @@ export default function ClienteScreen() {
 }
 
 const s = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F5F5F5' },
+  container: { flex: 1, backgroundColor: '#F7F7F9' },
   centro: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   tabs: { flexDirection: 'row', backgroundColor: '#FFF', elevation: 2 },
   tab: { flex: 1, padding: 14, alignItems: 'center', borderBottomWidth: 3, borderBottomColor: 'transparent' },
@@ -1476,12 +1471,12 @@ const s = StyleSheet.create({
   barraCarrinhoTotal: { color: '#222', fontSize: 18, fontWeight: 'bold' },
   barraCarrinhoBtn: { backgroundColor: '#EA1D2C', paddingVertical: 14, paddingHorizontal: 18, borderRadius: 10, alignItems: 'center' },
   aviso: { textAlign: 'center', marginTop: 40, color: '#666', fontSize: 16 },
-  card: { backgroundColor: '#FFF', borderRadius: 12, padding: 16, marginBottom: 12, elevation: 2 },
+  card: { backgroundColor: '#FFF', borderRadius: 16, padding: 14, marginBottom: 12, elevation: 2, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 10, shadowOffset: { width: 0, height: 2 } },
   tituloGrande: { fontSize: 22, fontWeight: 'bold', color: '#222', marginBottom: 12 },
   titulo: { fontSize: 17, fontWeight: 'bold', color: '#222' },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   rowGap: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  badge: { backgroundColor: '#FFE5E7', color: '#EA1D2C', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, fontWeight: 'bold', fontSize: 12 },
+  badge: { backgroundColor: '#E8F5E9', color: '#2E7D32', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20, overflow: 'hidden', fontWeight: 'bold', fontSize: 12 },
   txt: { color: '#555', fontSize: 14, marginTop: 4 },
   verde: { color: '#2E7D32', fontWeight: 'bold', fontSize: 14, marginTop: 4 },
   preco: { color: '#EA1D2C', fontWeight: 'bold', fontSize: 16, marginTop: 6 },
@@ -1508,12 +1503,12 @@ const s = StyleSheet.create({
   etapaTitulo: { fontSize: 14, fontWeight: 'bold', color: '#222' },
   etapaHora: { fontSize: 12, color: '#777' },
   etapaSub: { fontSize: 12, color: '#777', marginTop: 2 },
-  secao: { fontSize: 16, fontWeight: 'bold', color: '#333', marginTop: 6, marginBottom: 8 },
+  secao: { fontSize: 18, fontWeight: '800', color: '#1A1A1A', marginTop: 8, marginBottom: 10 },
   catItem: { width: 72, alignItems: 'center' },
   catIcone: { width: 60, height: 60, borderRadius: 30, backgroundColor: '#FFF', borderWidth: 2, borderColor: '#EEE', justifyContent: 'center', alignItems: 'center', elevation: 1 },
   catIconeAtivo: { borderColor: '#EA1D2C', backgroundColor: '#FFE5E7' },
   catTxt: { fontSize: 12, color: '#444', fontWeight: 'bold', marginTop: 4, textAlign: 'center' },
-  buscaBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FFF', borderRadius: 12, paddingHorizontal: 12, marginBottom: 14, elevation: 2, borderWidth: 1, borderColor: '#EEE' },
+  buscaBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FFF', borderRadius: 14, paddingHorizontal: 14, marginBottom: 16, elevation: 2, borderWidth: 1, borderColor: '#EEE', shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } },
   buscaInput: { flex: 1, paddingVertical: 12, fontSize: 15 },
 });
 
