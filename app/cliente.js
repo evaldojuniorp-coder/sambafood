@@ -13,6 +13,7 @@ import CartaoMercadoPago from '../components/CartaoMercadoPago';
 import MapaEntregador from '../components/MapaEntregador';
 import ContaLegal from '../components/ContaLegal';
 import CarrosselCupons from '../components/CarrosselCupons';
+import EscolherNoMapa from '../components/EscolherNoMapa';
 import { EMAIL_SUPORTE } from '../lib/contato';
 import { CHAVE_LOJA_PENDENTE } from '../lib/links';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -162,6 +163,8 @@ export default function ClienteScreen() {
   const [tipoEntrega, setTipoEntrega] = useState('entrega'); // 'entrega' | 'retirada'
   const [latCliente, setLatCliente] = useState(null);
   const [lngCliente, setLngCliente] = useState(null);
+  const [mapaAberto, setMapaAberto] = useState(false);
+  const [usandoSalvo, setUsandoSalvo] = useState(false);
   const [metodoPagamento, setMetodoPagamento] = useState('pix_online'); // 'pix_online' | 'cartao_online' | 'entrega'
   const [codigoCupom, setCodigoCupom] = useState('');
   const [cupomAplicado, setCupomAplicado] = useState(null);
@@ -203,6 +206,7 @@ export default function ClienteScreen() {
       return router.replace('/');
     }
     setUserId(user.id);
+    carregarEnderecoSalvo(user.id);
 
     const { data: cfg } = await supabase.from('config_app').select('*').eq('id', 1).single();
     if (cfg) setConfigApp(cfg);
@@ -532,12 +536,38 @@ export default function ClienteScreen() {
     });
   }
 
+  // Endereço salvo neste aparelho (por conta): o próximo pedido já vem preenchido
+  const chaveEndereco = (uid) => `sambafood_endereco_${uid}`;
+  async function carregarEnderecoSalvo(uid) {
+    try {
+      const salvo = JSON.parse((await AsyncStorage.getItem(chaveEndereco(uid))) || 'null');
+      if (salvo?.endereco && salvo?.lat) {
+        setEndereco((e) => e || salvo.endereco);
+        setLatCliente((v) => v ?? salvo.lat);
+        setLngCliente((v) => v ?? salvo.lng);
+        setUsandoSalvo(true);
+      }
+    } catch (e) { /* ok */ }
+  }
+  async function salvarEndereco() {
+    if (!userId || !endereco.trim() || !latCliente) return;
+    try { await AsyncStorage.setItem(chaveEndereco(userId), JSON.stringify({ endereco: endereco.trim(), lat: latCliente, lng: lngCliente, em: Date.now() })); } catch (e) { /* ok */ }
+  }
+  function confirmarMapa(p) {
+    setLatCliente(p.lat);
+    setLngCliente(p.lng);
+    if (p.rua && !endereco.trim()) setEndereco(p.rua);
+    setUsandoSalvo(false);
+    setMapaAberto(false);
+  }
+
   async function capturarGpsCliente() {
     const { status } = await Location.requestForegroundPermissionsAsync();
     if (status !== 'granted') return avisar('Permissão negada', 'Ative o GPS para entrega.');
     const loc = await Location.getCurrentPositionAsync({});
     setLatCliente(loc.coords.latitude);
     setLngCliente(loc.coords.longitude);
+    setUsandoSalvo(false);
     avisar('Localização exata marcada!', 'O entregador verá este ponto no mapa.');
   }
 
@@ -670,6 +700,7 @@ export default function ClienteScreen() {
       if (m.includes('sessão') || m.includes('jwt') || m.includes('permission')) return avisar('Sessão expirada', 'Saia da conta, entre de novo e tente outra vez.');
       return avisar('Não foi possível fazer o pedido', `Tente de novo. Se continuar, mande um print desta mensagem para o suporte.\n\nDetalhe: ${msg || error?.code || 'desconhecido'}`);
     }
+    if (!retirada) salvarEndereco();
     if (Math.abs(Number(pedidoCriado.total_cliente) - resumo.totalCliente) >= 0.01) {
       avisar('Valor atualizado', `A loja mudou algum preço. O total certo do seu pedido é R$ ${Number(pedidoCriado.total_cliente).toFixed(2)}.`);
     }
@@ -1072,9 +1103,15 @@ export default function ClienteScreen() {
                       value={endereco}
                       onChangeText={setEndereco}
                     />
-                    <TouchableOpacity style={s.btnGps} onPress={capturarGpsCliente}>
-                      <Text style={s.txtBranco}>{latCliente ? '📍 Localização Exata Marcada!' : '📍 Marcar Minha Localização GPS'}</Text>
+                    {usandoSalvo && <Text style={[s.txt, { color: '#2E7D32', fontWeight: 'bold' }]}>📌 Usando seu último endereço. Mudou? É só editar ou marcar de novo.</Text>}
+                    <Text style={[s.txt, { marginTop: 10 }]}>Marque onde vai receber: use sua localização atual ou escolha o local no mapa.</Text>
+                    <TouchableOpacity style={[s.btnGps, latCliente && !usandoSalvo && { backgroundColor: '#2E7D32' }]} onPress={capturarGpsCliente}>
+                      <Text style={s.txtBranco}>{latCliente && !usandoSalvo ? '✅ Local de entrega marcado' : '📍 Usar minha localização atual'}</Text>
                     </TouchableOpacity>
+                    <TouchableOpacity style={s.btnMapa} onPress={() => setMapaAberto(true)}>
+                      <Text style={{ color: '#1E88E5', fontWeight: 'bold' }}>🗺️ Escolher no mapa (estou fora de casa)</Text>
+                    </TouchableOpacity>
+                    <EscolherNoMapa visivel={mapaAberto} inicial={latCliente ? { lat: latCliente, lng: lngCliente } : null} onFechar={() => setMapaAberto(false)} onConfirmar={confirmarMapa} />
                   </>
                 )}
 
@@ -1460,7 +1497,7 @@ export default function ClienteScreen() {
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F7F7F9' },
   centro: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  tabs: { flexDirection: 'row', backgroundColor: '#FFF', elevation: 2 },
+  tabs: { flexDirection: 'row', backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#F0F0F0' },
   tab: { flex: 1, padding: 14, alignItems: 'center', borderBottomWidth: 3, borderBottomColor: 'transparent' },
   tabAtiva: { borderBottomColor: '#EA1D2C' },
   tabTxt: { fontWeight: '600', color: '#666' },
@@ -1481,8 +1518,9 @@ const s = StyleSheet.create({
   verde: { color: '#2E7D32', fontWeight: 'bold', fontSize: 14, marginTop: 4 },
   preco: { color: '#EA1D2C', fontWeight: 'bold', fontSize: 16, marginTop: 6 },
   btnQtd: { backgroundColor: '#EA1D2C', width: 32, height: 32, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
-  input: { backgroundColor: '#F2F2F2', borderRadius: 8, padding: 12, marginTop: 10, fontSize: 15 },
-  btnGps: { backgroundColor: '#1E88E5', padding: 12, borderRadius: 8, alignItems: 'center', marginTop: 8 },
+  input: { backgroundColor: '#F4F4F6', borderRadius: 12, padding: 13, marginTop: 10, fontSize: 15 },
+  btnGps: { backgroundColor: '#1E88E5', padding: 14, borderRadius: 12, alignItems: 'center', marginTop: 8 },
+  btnMapa: { padding: 13, borderRadius: 12, alignItems: 'center', marginTop: 8, borderWidth: 1.5, borderColor: '#1E88E5', backgroundColor: '#FFF' },
   btnCupom: { backgroundColor: '#333', paddingHorizontal: 16, paddingVertical: 13, borderRadius: 8, marginTop: 10 },
   btnPag: { flex: 1, padding: 10, borderRadius: 8, borderWidth: 1, borderColor: '#CCC', alignItems: 'center', marginTop: 6 },
   chipSetor: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, borderColor: '#CCC', backgroundColor: '#FFF' },
@@ -1491,7 +1529,7 @@ const s = StyleSheet.create({
   btnPagAtivo: { backgroundColor: '#EA1D2C', borderColor: '#EA1D2C' },
   resumoBox: { backgroundColor: '#F9F9F9', padding: 12, borderRadius: 8, marginTop: 12 },
   totalTxt: { fontSize: 18, fontWeight: 'bold', color: '#222', marginTop: 6 },
-  btnPrincipal: { backgroundColor: '#EA1D2C', padding: 15, borderRadius: 10, alignItems: 'center', marginTop: 12 },
+  btnPrincipal: { backgroundColor: '#EA1D2C', padding: 16, borderRadius: 14, alignItems: 'center', marginTop: 12 },
   txtBranco: { color: '#FFF', fontWeight: 'bold' },
   txtEscuro: { color: '#444', fontWeight: 'bold', fontSize: 12 },
   btnSair: { padding: 16, alignItems: 'center' },
