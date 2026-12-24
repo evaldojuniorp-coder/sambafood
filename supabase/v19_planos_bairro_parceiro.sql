@@ -13,6 +13,10 @@
 --   Mensalidade do Parceiro: lançada na carteira (saldo) da loja no começo do mês -> paga no acerto ou por Pix.
 --   Dívida da loja (saldo negativo da carteira) é abatida sozinha nas vendas online: até 30% do repasse de cada venda.
 
+-- 0) Correção da v18: a coluna aceita_entrega ficou sem permissão de leitura e a lista de lojas
+--    dava "permission denied for table lojas" (lojas sumiam na versão web e no app).
+grant select (aceita_entrega) on public.lojas to anon, authenticated;
+
 -- 1) Planos
 alter table public.planos add column if not exists comissao numeric;
 alter table public.planos add column if not exists ativo boolean not null default true;

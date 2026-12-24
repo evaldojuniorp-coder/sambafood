@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
+import { textoPlano } from '../components/PlanoLoja';
 import { COLUNAS_LOJA, mensalidadeEmDia, DIAS_TOLERANCIA } from '../lib/lojas';
 import { avisar, confirmar } from '../lib/avisar';
 
@@ -305,13 +306,6 @@ export default function AdminScreen() {
         <Text style={s.txt}>{exigirMp ? 'Ligado: loja sem Mercado Pago não aparece para os clientes.' : 'Desligado: bom para testes. Ligue quando começar o piloto.'}</Text>
       </View>
 
-      <View style={s.card}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Text style={[s.titulo, { flex: 1 }]}>Cobrar mensalidade das lojas</Text>
-          <Switch value={cobrarMensalidade} onValueChange={trocarCobranca} />
-        </View>
-        <Text style={s.txt}>{cobrarMensalidade ? 'Ligado: os planos estão valendo. Loja sem pagamento sai do app.' : 'Desligado: o app está grátis para todas as lojas.'}</Text>
-      </View>
 
       <View style={s.card}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -366,7 +360,7 @@ export default function AdminScreen() {
         </View>
       ))}
 
-      <Text style={s.secao}>Lojas: faturamento, mensalidade e acerto (Pix)</Text>
+      <Text style={s.secao}>Lojas: faturamento, plano e acerto (Pix)</Text>
       {lojas.map((l) => {
         const saldo = Number(l.saldo_carteira) || 0;
         return (
@@ -374,23 +368,18 @@ export default function AdminScreen() {
             <Text style={s.titulo}>{l.nome}</Text>
             {(() => {
               const f = faturamento[l.id] || { mes: 0, anterior: 0 };
-              const plano = planos.find((p) => p.id === (l.plano_id || 'essencial'));
-              const pelaRegra = planoPorFaturamento(planos, f.anterior);
-              const sit = situacaoMensalidade(l, cobrarMensalidade);
+              const plano = planos.find((p) => p.id === (l.plano_id || 'bairro'));
+              const proximo = l.plano_proximo ? planos.find((p) => p.id === l.plano_proximo) : null;
               return (
                 <View style={s.boxMensal}>
                   <Text style={s.txt}>Faturamento do mês: <Text style={{ fontWeight: 'bold', color: '#222' }}>R$ {fmt(f.mes)}</Text></Text>
                   <Text style={s.txt}>Mês passado: R$ {fmt(f.anterior)}</Text>
                   <Text style={[s.txt, { marginTop: 4 }]}>
-                    Plano: <Text style={{ fontWeight: 'bold', color: '#222' }}>{plano ? `${plano.nome} (R$ ${fmt(plano.preco)}/mês)` : (l.plano_id || '—')}</Text>
+                    Plano: <Text style={{ fontWeight: 'bold', color: '#222' }}>{plano ? `${plano.nome} (${textoPlano(plano)})` : (l.plano_id || '—')}</Text>
                   </Text>
-                  {pelaRegra && plano && pelaRegra.id !== plano.id && (
-                    <Text style={[s.txt, { fontSize: 12 }]}>Pelo faturamento do mês passado, seria {pelaRegra.nome} (muda no dia 1).</Text>
+                  {proximo && proximo.id !== l.plano_id && (
+                    <Text style={[s.txt, { fontSize: 12, color: '#F57C00' }]}>Muda para {proximo.nome} no dia 1.</Text>
                   )}
-                  <Text style={[s.txt, { color: sit.cor, fontWeight: 'bold', marginTop: 4 }]}>Mensalidade: {sit.texto}</Text>
-                  <TouchableOpacity style={[s.btnZerar, { backgroundColor: '#1565C0', marginTop: 8 }]} onPress={() => darMaisDias(l, 7)}>
-                    <Text style={s.txtBranco}>➕ Dar mais 7 dias</Text>
-                  </TouchableOpacity>
                 </View>
               );
             })()}
@@ -400,7 +389,7 @@ export default function AdminScreen() {
             <Text style={{ fontSize: 18, fontWeight: 'bold', color: saldo > 0 ? '#C62828' : saldo < 0 ? '#2E7D32' : '#555', marginVertical: 6 }}>
               {saldo > 0 ? `Você paga R$ ${saldo.toFixed(2)} à loja` : saldo < 0 ? `A loja te paga R$ ${Math.abs(saldo).toFixed(2)}` : 'Tudo acertado'}
             </Text>
-            <Text style={s.txt}>{saldo > 0 ? 'Cupons do SambaFood usados nos pedidos dela.' : saldo < 0 ? 'Comissão dos pedidos pagos na entrega.' : ''}</Text>
+            <Text style={s.txt}>{saldo > 0 ? 'Cupons do SambaFood usados nos pedidos dela.' : saldo < 0 ? 'Comissão dos pedidos pagos na entrega e mensalidade do Parceiro (abatida sozinha nas vendas online).' : ''}</Text>
             {saldo !== 0 && (
               <TouchableOpacity style={s.btnZerar} onPress={() => registrarAcerto(l)}>
                 <Text style={s.txtBranco}>Pix feito — marcar como pago</Text>

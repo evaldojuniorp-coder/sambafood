@@ -13,7 +13,7 @@ import { avisar, confirmar } from '../lib/avisar';
 import { registrarAvisosLoja, desligarAvisosLoja } from '../lib/notificacoes';
 import ChatPedido from '../components/ChatPedido';
 import ComoFuncionaCobranca from '../components/ComoFuncionaCobranca';
-import MensalidadeLoja from '../components/MensalidadeLoja';
+import PlanoLoja from '../components/PlanoLoja';
 import ExtratoLoja from '../components/ExtratoLoja';
 import ContaLegal from '../components/ContaLegal';
 import GruposOpcoes from '../components/GruposOpcoes';
@@ -42,6 +42,7 @@ export default function LojistaScreen() {
   const [chatPedido, setChatPedido] = useState(null); // pedido com a conversa aberta
   const [configApp, setConfigApp] = useState(null); // taxas do SambaFood (para explicar a cobrança)
   const [aceitouCobranca, setAceitouCobranca] = useState(false);
+  const [planoCadastro, setPlanoCadastro] = useState('bairro');
   const [categoriaLoja, setCategoriaLoja] = useState('Lanches');
   const [latLoja, setLatLoja] = useState(null);
   const [lngLoja, setLngLoja] = useState(null);
@@ -304,7 +305,7 @@ export default function LojistaScreen() {
       try { dados.logo_url = await enviarImagem(logoLoja); }
       catch (e) { return avisar('Erro no logo', 'Não foi possível enviar o logo. Tente outra imagem.'); }
     }
-    if (!loja) dados.aceite_cobranca_em = new Date().toISOString();
+    if (!loja) { dados.aceite_cobranca_em = new Date().toISOString(); dados.plano_id = planoCadastro; }
     const res = loja
       ? await supabase.from('lojas').update(dados).eq('id', loja.id)
       : await supabase.from('lojas').insert(dados);
@@ -746,7 +747,7 @@ export default function LojistaScreen() {
               </View>
             )}
 
-            {loja && <MensalidadeLoja loja={loja} cobrancaLigada={!!configApp?.cobrar_mensalidade} onAtualizar={() => carregarLoja(userId)} />}
+            {loja && <PlanoLoja loja={loja} onAtualizar={() => carregarLoja(userId)} />}
 
             {loja && (
               <View style={[s.card, { borderLeftWidth: 5, borderLeftColor: '#EA1D2C' }]}>
@@ -765,6 +766,8 @@ export default function LojistaScreen() {
             )}
 
             <ComoFuncionaCobranca abertoInicial={!loja} />
+
+            {!loja && <PlanoLoja escolhido={planoCadastro} onEscolher={setPlanoCadastro} />}
 
             <View style={s.card}>
               <Text style={s.titulo}>🏪 Dados da Loja</Text>

@@ -1,21 +1,25 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { supabase } from '../lib/supabase';
+import { textoPlano } from './PlanoLoja';
 
-// Explica ao lojista como o SambaFood cobra (modelo mensalidade, v7).
+// Explica ao lojista como o SambaFood cobra (planos Bairro e Parceiro, v19).
 // Aparece no cadastro da loja (aberto) e na aba Loja (fechado, toque para abrir).
-const fmt = (v) => Number(v).toFixed(2).replace('.', ',');
-const mil = (v) => Number(v).toLocaleString('pt-BR');
+const pct = (v) => String(Number(v || 0)).replace('.', ',');
 
 export default function ComoFuncionaCobranca({ abertoInicial = false }) {
   const [aberto, setAberto] = useState(abertoInicial);
   const [planos, setPlanos] = useState([]);
+  const [cfg, setCfg] = useState(null);
 
   useEffect(() => {
-    supabase.from('planos').select('*').order('ordem').then(({ data }) => setPlanos(data || []));
+    supabase.from('planos').select('*').eq('ativo', true).order('ordem').then(({ data }) => setPlanos(data || []));
+    supabase.from('config_app').select('taxa_conveniencia_cartao, abatimento_divida_perc').eq('id', 1).single().then(({ data }) => setCfg(data));
   }, []);
 
-  const menor = planos[0];
+  const menor = planos.reduce((m, p) => (m == null || Number(p.comissao) < m ? Number(p.comissao) : m), null);
+  const conv = Number(cfg?.taxa_conveniencia_cartao ?? 1);
+  const abat = Number(cfg?.abatimento_divida_perc ?? 30);
 
   return (
     <View style={st.card}>
@@ -24,31 +28,26 @@ export default function ComoFuncionaCobranca({ abertoInicial = false }) {
       </TouchableOpacity>
       {!aberto ? (
         <Text style={st.txt}>
-          Mensalidade fixa{menor ? ` a partir de R$ ${fmt(menor.preco)}` : ''}. Sem comissão nos pedidos. Toque para ver os detalhes.
+          Você escolhe o plano. Comissão{menor != null ? ` a partir de ${pct(menor)}%` : ''}, só em pedido entregue. Toque para ver os detalhes.
         </Text>
       ) : (
         <>
-          <Text style={st.item}>• <Text style={st.b}>30 dias grátis</Text> para testar (e o app está grátis para todos neste começo). Depois, uma mensalidade fixa pela divulgação da sua loja no SambaFood.</Text>
-          <Text style={st.item}>• <Text style={st.b}>Sem comissão:</Text> o SambaFood não tira nada dos seus pedidos. Produtos e entrega são todos seus.</Text>
-
-          <Text style={st.sub}>Planos (pelo faturamento do mês anterior no app)</Text>
-          {planos.map((p, i) => (
-            <Text key={p.id} style={st.item}>
-              • <Text style={st.b}>{p.nome}: R$ {fmt(p.preco)}/mês</Text>{' '}
-              {p.faturamento_ate
-                ? `até R$ ${mil(p.faturamento_ate)}`
-                : `acima de R$ ${mil(planos[i - 1]?.faturamento_ate || 0)}`}
-            </Text>
+          <Text style={st.sub}>Planos</Text>
+          {planos.map((p) => (
+            <Text key={p.id} style={st.item}>• <Text style={st.b}>{p.nome}:</Text> {textoPlano(p)}</Text>
           ))}
-          <Text style={st.item}>• O plano é revisto todo dia 1. Se vender mais ou menos, a mensalidade acompanha.</Text>
+          <Text style={st.item}>• Comissão só sobre os produtos (a entrega é toda sua) e só em pedido entregue. Pedido cancelado não paga.</Text>
+          <Text style={st.item}>• Vale para Pix, cartão e pagamento na entrega.</Text>
+          <Text style={st.item}>• Você troca de plano 1 vez por mês, e a troca vale a partir do dia 1 do mês seguinte.</Text>
 
           <Text style={st.sub}>Pedido pago pelo app (Pix ou cartão)</Text>
-          <Text style={st.item}>• O dinheiro cai direto na sua conta Mercado Pago.</Text>
-          <Text style={st.item}>• O Mercado Pago cobra a taxa dele direto de você (é dele, não do SambaFood). Confira no seu painel do Mercado Pago.</Text>
+          <Text style={st.item}>• O dinheiro cai direto na sua conta Mercado Pago, já sem a comissão do SambaFood.</Text>
+          <Text style={st.item}>• No cartão, o cliente paga R$ {conv.toFixed(2).replace('.', ',')} de taxa de serviço, que fica com o SambaFood.</Text>
+          <Text style={st.item}>• O Mercado Pago cobra a taxa dele direto de você (é dele, não do SambaFood).</Text>
 
-          <Text style={st.sub}>Pagamento da mensalidade</Text>
-          <Text style={st.item}>• Cobrança automática todo mês no cartão, pelo Mercado Pago. Você cancela quando quiser.</Text>
-          <Text style={st.item}>• Se a mensalidade atrasar mais de 5 dias, a loja sai do app até ficar em dia.</Text>
+          <Text style={st.sub}>Pedido pago na entrega e mensalidade</Text>
+          <Text style={st.item}>• A comissão desses pedidos e a mensalidade do Parceiro (lançada no dia 1) entram no seu saldo com o SambaFood.</Text>
+          <Text style={st.item}>• Você acerta por Pix, ou o valor é abatido sozinho nas suas vendas online (até {pct(abat)}% do que você recebe em cada venda).</Text>
 
           <Text style={st.sub}>Cupons</Text>
           <Text style={st.item}>• Cupom criado pela sua loja: o desconto sai da sua parte.</Text>

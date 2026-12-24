@@ -1,5 +1,6 @@
-// Cria o pagamento do pedido no Mercado Pago, na conta do lojista.
-// Modelo mensalidade (v7): o SambaFood não tira nada do pedido. O dinheiro é todo do lojista.
+// Cria o pagamento do pedido no Mercado Pago, na conta do lojista, com split (v19, planos Bairro/Parceiro):
+// a parte do SambaFood (comissão do plano + R$ 1 do cartão - cupom do SambaFood + abatimento de dívida)
+// vai para a conta do app como application_fee. O resto é do lojista.
 //
 // Ações (body):
 //   { pedidoId }                              -> Pix: devolve o QR Code (copia e cola)
@@ -44,6 +45,20 @@ function dataMP(d: Date) {
   return br.toISOString().replace('Z', '-03:00');
 }
 
+// Parte do SambaFood no split. Mesma regra do processar_financeiro_pedido (banco):
+// comissão + conveniência - cupom do app - (taxa do MP, só se repassar_taxa_mp = false) + abatimento de dívida.
+// O MP não aceita taxa negativa: se der negativo, fica 0 e a diferença vai para a carteira da loja (no banco).
+async function parteDoApp(p: any, total: number) {
+  const { data: cfg } = await admin.from('config_app').select('taxa_mp_pix_percent, taxa_mp_cartao_percent, repassar_taxa_mp').eq('id', 1).single();
+  const percMP = p.metodo_pagamento === 'pix_online' ? Number(cfg?.taxa_mp_pix_percent ?? 0.99) : Number(cfg?.taxa_mp_cartao_percent ?? 4.98);
+  const taxaMP = cfg?.repassar_taxa_mp === false
+    ? Number(((Math.max(0, total - Number(p.valor_entrega || 0)) * percMP) / 100).toFixed(2)) : 0;
+  const cupomApp = p.cupom_pago_por === 'loja' ? 0 : Number(p.desconto_cupom || 0);
+  const base = Math.max(0, Number(p.comissao_app || 0) + Number(p.taxa_conveniencia || 0) - cupomApp - taxaMP);
+  const fee = Number((base + Number(p.abatimento_divida || 0)).toFixed(2));
+  return Math.min(Math.max(0, fee), total);
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
@@ -54,7 +69,7 @@ Deno.serve(async (req) => {
     const { pedidoId, acao, cartao } = await req.json();
     const { data: pedido } = await admin
       .from('pedidos')
-      .select('id, cliente_id, loja_id, status, metodo_pagamento, total_cliente, pix_copia_cola, pix_qr_base64, pix_expira_em, lojas(nome)')
+      .select('id, cliente_id, loja_id, status, metodo_pagamento, total_cliente, comissao_app, taxa_conveniencia, desconto_cupom, cupom_pago_por, valor_entrega, abatimento_divida, pix_copia_cola, pix_qr_base64, pix_expira_em, lojas(nome)')
       .eq('id', pedidoId).single();
     if (!pedido || pedido.cliente_id !== user.id) return json({ erro: 'Pedido não encontrado' }, 404);
     if (pedido.status !== 'aguardando_pagamento') return json({ erro: 'Pedido não está aguardando pagamento' }, 400);
@@ -63,6 +78,7 @@ Deno.serve(async (req) => {
     if (!mp?.access_token) return json({ erro: 'Loja sem Mercado Pago conectado' }, 400);
 
     const total = Number(pedido.total_cliente);
+    const taxaApp = await parteDoApp(pedido, total);
     const nomeLoja = (pedido as any).lojas?.nome || 'SambaFood';
     const descricao = `Pedido ${nomeLoja} #${pedido.id.slice(0, 6).toUpperCase()}`;
     const notificacao = `${URL_SB}/functions/v1/mp-webhook?pedido=${pedido.id}`;
@@ -86,6 +102,7 @@ Deno.serve(async (req) => {
           description: descricao,
           payment_method_id: 'pix',
           payer: { email: user.email },
+          application_fee: taxaApp > 0 ? taxaApp : undefined,
           external_reference: pedido.id,
           notification_url: notificacao,
           date_of_expiration: dataMP(expira),
@@ -127,6 +144,7 @@ Deno.serve(async (req) => {
             email: cartao.payer?.email || user.email,
             identification: cartao.payer?.identification,
           },
+          application_fee: taxaApp > 0 ? taxaApp : undefined,
           external_reference: pedido.id,
           notification_url: notificacao,
           statement_descriptor: 'SAMBAFOOD',
