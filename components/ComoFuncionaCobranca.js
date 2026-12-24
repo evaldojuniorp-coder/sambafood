@@ -20,6 +20,7 @@ export default function ComoFuncionaCobranca({ abertoInicial = false }) {
   const menor = planos.reduce((m, p) => (m == null || Number(p.comissao) < m ? Number(p.comissao) : m), null);
   const conv = Number(cfg?.taxa_conveniencia_cartao ?? 1);
   const abat = Number(cfg?.abatimento_divida_perc ?? 30);
+  const parceiro = planos.find((p) => Number(p.preco) > 0);
 
   return (
     <View style={st.card}>
@@ -47,7 +48,14 @@ export default function ComoFuncionaCobranca({ abertoInicial = false }) {
 
           <Text style={st.sub}>Pedido pago na entrega e mensalidade</Text>
           <Text style={st.item}>• A comissão desses pedidos e a mensalidade do Parceiro (lançada no dia 1) entram no seu saldo com o SambaFood.</Text>
-          <Text style={st.item}>• Você acerta por Pix, ou o valor é abatido sozinho nas suas vendas online (até {pct(abat)}% do que você recebe em cada venda).</Text>
+          <Text style={st.item}>• Você acerta por Pix, ou o valor é abatido sozinho nas suas vendas pelo app (Pix ou cartão): até {pct(abat)}% do que você recebe em cada venda, e só o que você deve. Sem dívida, não sai nada.</Text>
+
+          <Text style={st.sub}>Exemplo (plano Bairro, 3%)</Text>
+          <Text style={st.item}>• Pedido pago na entrega com R$ 50,00 em produtos + R$ 5,00 de entrega: o cliente paga R$ 55,00 direto a você. A comissão é 3% de R$ 50,00 = <Text style={st.b}>R$ 1,50</Text> (a entrega não entra). Esse valor fica no seu saldo com o SambaFood.</Text>
+          <Text style={st.item}>• Na sua próxima venda pelo app em que você receberia R$ 40,00, o limite seria R$ {(40 * abat / 100).toFixed(2).replace('.', ',')} ({pct(abat)}%), mas você só deve R$ 1,50. Então sai só R$ 1,50 e o saldo zera.</Text>
+          {parceiro && (
+            <Text style={st.item}>• No {parceiro.nome} ({pct(parceiro.comissao)}%), a comissão do mesmo pedido seria R$ {(50 * Number(parceiro.comissao) / 100).toFixed(2).replace('.', ',')}, e a mensalidade de R$ {Number(parceiro.preco).toFixed(2).replace('.', ',')} entra no saldo no dia 1 e é abatida do mesmo jeito.</Text>
+          )}
 
           <Text style={st.sub}>Cupons</Text>
           <Text style={st.item}>• Cupom criado pela sua loja: o desconto sai da sua parte.</Text>

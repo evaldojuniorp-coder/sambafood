@@ -723,13 +723,18 @@ export default function LojistaScreen() {
                 <Text style={s.saldo}>R$ {Math.abs(Number(loja.saldo_carteira) || 0).toFixed(2)}</Text>
                 <Text style={s.txt}>
                   {Number(loja.saldo_carteira) < 0
-                    ? 'Comissão de pedidos antigos, pagos na entrega antes da mensalidade.'
+                    ? 'Comissão dos pedidos pagos na entrega e mensalidade do plano Parceiro.'
                     : Number(loja.saldo_carteira) > 0
                     ? 'Cupons do SambaFood usados nos seus pedidos.'
                     : 'Tudo acertado.'}
                 </Text>
+                {Number(loja.saldo_carteira) < 0 && (
+                  <Text style={[s.txt, { marginTop: 6, fontWeight: 'bold', color: '#333' }]}>
+                    Não precisa fazer nada: esse valor é abatido sozinho nas suas próximas vendas pelo app (Pix ou cartão), até {String(Number(configApp?.abatimento_divida_perc ?? 30)).replace('.', ',')}% do que você recebe em cada venda. Só sai o que você deve. Se preferir, acerte tudo de uma vez por Pix.
+                  </Text>
+                )}
                 <Text style={[s.txt, { marginTop: 6 }]}>
-                  O acerto é por Pix no fim do dia e já desconta uma coisa da outra: paga-se só a diferença.
+                  O acerto por Pix já desconta uma coisa da outra: paga-se só a diferença.
                 </Text>
                 <Text style={[s.txt, { marginTop: 6 }]}>
                   Vendas pagas pelo app (Pix ou cartão) caem na hora na sua conta Mercado Pago.
