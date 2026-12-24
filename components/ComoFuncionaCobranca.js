@@ -43,7 +43,7 @@ export default function ComoFuncionaCobranca({ abertoInicial = false }) {
 
           <Text style={st.sub}>Pedido pago pelo app (Pix ou cartão)</Text>
           <Text style={st.item}>• O dinheiro cai direto na sua conta Mercado Pago, já sem a comissão do SambaFood.</Text>
-          <Text style={st.item}>• No cartão, o cliente paga R$ {conv.toFixed(2).replace('.', ',')} de taxa de serviço, que fica com o SambaFood.</Text>
+          {conv > 0 && <Text style={st.item}>• No cartão, o cliente paga R$ {conv.toFixed(2).replace('.', ',')} de taxa de serviço, que fica com o SambaFood.</Text>}
           <Text style={st.item}>• O Mercado Pago cobra a taxa dele direto de você (é dele, não do SambaFood).</Text>
 
           <Text style={st.sub}>Pedido pago na entrega e mensalidade</Text>
