@@ -117,7 +117,9 @@ export default function LojistaScreen() {
   }
 
   async function carregarLoja(uid) {
-    const { data: dados } = await supabase.from('lojas').select(COLUNAS_LOJA).eq('dono_id', uid).single();
+    const { data: dados, error: erroLoja } = await supabase.from('lojas').select(COLUNAS_LOJA).eq('dono_id', uid).order('criado_em').limit(1).maybeSingle();
+    // Erro de leitura não é "sem loja": avisa em vez de mostrar o cadastro (evita loja duplicada)
+    if (erroLoja) return avisar('Não foi possível carregar sua loja', erroLoja.message);
     let data = dados;
     if (data) {
       const { data: saldos } = await supabase.rpc('saldos_lojas');
