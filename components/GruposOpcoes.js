@@ -1,10 +1,12 @@
-// Editor de grupos de opções de um produto (Tamanho, Sabores, Massa, Borda...), no painel da loja.
-// "Modelo pizza" só cria um ponto de partida: tudo pode ser renomeado, reordenado, criado e removido depois.
+// Editor de grupos de opções de um produto, no painel da loja: serve para qualquer produto
+// (marmita "Escolha até 2 carnes", açaí "Acompanhamentos", lanche, pizza com tamanho e sabores...).
+// Os modelos só criam um ponto de partida: tudo pode ser renomeado, reordenado, criado e removido depois.
+// Os controles de pizza (tamanho, sabores, regra de preço) ficam em "Opções avançadas" de cada grupo.
 import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Switch, ActivityIndicator } from 'react-native';
 import { supabase } from '../lib/supabase';
 import { avisar, confirmar } from '../lib/avisar';
-import { mapaGrupos, MODELO_PIZZA } from '../lib/opcoes';
+import { mapaGrupos, MODELO_PIZZA, MODELOS_OPCOES, regraGrupo } from '../lib/opcoes';
 
 const num = (v) => {
   const n = parseFloat(String(v ?? '').replace(',', '.'));
@@ -38,6 +40,8 @@ function Chip({ ativo, onPress, children }) {
 export default function GruposOpcoes({ produto, lojaId, onMudou }) {
   const [grupos, setGrupos] = useState(null);
   const [ocupado, setOcupado] = useState(false);
+  const [nomeNovo, setNomeNovo] = useState('');
+  const [avancado, setAvancado] = useState({}); // grupo_id -> aberto/fechado (se o lojista mexeu)
 
   async function carregar() {
     const { data, error } = await supabase.from('produto_grupos').select('*, grupo_opcoes(*)').eq('produto_id', produto.id);
@@ -79,8 +83,41 @@ export default function GruposOpcoes({ produto, lojaId, onMudou }) {
   }
 
   async function novoGrupo() {
+    const nome = nomeNovo.trim();
+    if (!nome) return avisar('Dê um nome ao grupo', 'Ex.: Escolha a carne, Acompanhamentos, Adicionais, Molhos.');
     const ordem = grupos.length;
-    rodar(() => supabase.from('produto_grupos').insert({ produto_id: produto.id, loja_id: lojaId, nome: 'Novo grupo', min: 0, max: 1, ordem }));
+    setNomeNovo('');
+    rodar(() => supabase.from('produto_grupos').insert({ produto_id: produto.id, loja_id: lojaId, nome, min: 0, max: 1, ordem }));
+  }
+
+  // Liga/desliga "Obrigatório": obrigatório = o cliente escolhe pelo menos 1
+  const mudarObrigatorio = (g, v) => atualizarGrupo(g, v ? { min: Math.max(1, g.min), max: Math.max(g.max, 1) } : { min: 0 });
+
+  const usaAvancado = (g) => !!g.eh_tamanho || !!g.segue_tamanho || (g.tipo_preco || 'soma') !== 'soma';
+  const avancadoAberto = (g) => (avancado[g.id] !== undefined ? avancado[g.id] : usaAvancado(g));
+
+  // Modelos genéricos (marmita, açaí, lanche): cria os grupos e opções de exemplo
+  async function usarModelo(chave) {
+    const M = MODELOS_OPCOES[chave];
+    if (grupos.length > 0) return avisar('Já tem grupos', 'Os modelos só podem ser usados num produto sem grupos. Remova os grupos atuais primeiro.');
+    const ok = await confirmar(`Usar modelo ${M.titulo}?`, `Vamos criar: ${M.descricao} Os nomes e preços são só exemplos: depois é só editar, adicionar ou remover à vontade.`, 'Criar');
+    if (!ok) return;
+    setOcupado(true);
+    try {
+      for (let i = 0; i < M.grupos.length; i++) {
+        const { opcoes, ...campos } = M.grupos[i];
+        const { data, error } = await supabase.from('produto_grupos').insert({ produto_id: produto.id, loja_id: lojaId, ordem: i, ...campos }).select();
+        if (error) throw error;
+        const { error: e2 } = await supabase.from('grupo_opcoes').insert(opcoes.map((o, k) => ({ grupo_id: data[0].id, ordem: k, ...o })));
+        if (e2) throw e2;
+      }
+      avisar('✅ Modelo criado!', 'Agora ajuste os nomes, os limites e os preços do jeito da sua loja.');
+    } catch (e) {
+      avisar('Não deu para criar o modelo', e.message || 'Tente de novo.');
+    } finally {
+      setOcupado(false);
+      carregar();
+    }
   }
 
   async function removerGrupo(g) {
@@ -139,21 +176,35 @@ export default function GruposOpcoes({ produto, lojaId, onMudou }) {
 
   if (!grupos) return <ActivityIndicator style={{ margin: 12 }} color="#EA1D2C" />;
   const gTam = grupos.find((g) => g.eh_tamanho);
+  const temSabores = grupos.some((g) => g.segue_tamanho);
 
   return (
     <View style={s.box}>
       <View style={[s.linha, { justifyContent: 'space-between' }]}>
-        <Text style={s.titulo}>Grupos de opções</Text>
+        <Text style={s.titulo}>Opções do produto</Text>
         {ocupado && <ActivityIndicator color="#EA1D2C" />}
       </View>
-      <Text style={s.txt}>Ex.: Tamanho, Sabores, Massa, Borda. O cliente escolhe um grupo por tela, nesta ordem.</Text>
+      <Text style={s.txt}>Crie grupos de escolhas, como "Escolha a carne", "Acompanhamentos" ou "Adicionais". O cliente escolhe um grupo por tela, nesta ordem.</Text>
       {grupos.length === 0 && (
-        <TouchableOpacity style={[s.btn, { backgroundColor: '#EA1D2C', marginBottom: 8 }]} onPress={modeloPizza}>
-          <Text style={s.txtBranco}>🍕 Modelo pizza (Tamanho, Sabores, Massa, Borda)</Text>
-        </TouchableOpacity>
+        <View style={{ marginTop: 8 }}>
+          <Text style={[s.txtEscuro, { marginBottom: 4 }]}>Comece por um modelo (dá para editar tudo depois):</Text>
+          <View style={[s.linha, { flexWrap: 'wrap' }]}>
+            {Object.entries(MODELOS_OPCOES).map(([chave, m]) => (
+              <TouchableOpacity key={chave} style={[s.btn, s.btnModelo]} onPress={() => usarModelo(chave)}>
+                <Text style={s.txtEscuro}>{m.titulo}</Text>
+              </TouchableOpacity>
+            ))}
+            <TouchableOpacity style={[s.btn, s.btnModelo]} onPress={modeloPizza}>
+              <Text style={s.txtEscuro}>🍕 Pizza</Text>
+            </TouchableOpacity>
+          </View>
+          <Text style={s.dica}>Ou crie seus próprios grupos logo abaixo.</Text>
+        </View>
       )}
 
-      {grupos.map((g, gi) => (
+      {grupos.map((g, gi) => {
+        const aberto = avancadoAberto(g);
+        return (
         <View key={g.id} style={s.grupo}>
           <View style={s.linha}>
             <Campo valor={g.nome} style={{ flex: 1, marginBottom: 0, fontWeight: 'bold' }} onSalvar={(v) => v.trim() && atualizarGrupo(g, { nome: v.trim() })} />
@@ -162,39 +213,58 @@ export default function GruposOpcoes({ produto, lojaId, onMudou }) {
             <TouchableOpacity onPress={() => removerGrupo(g)}><Text style={s.remover}>Remover</Text></TouchableOpacity>
           </View>
 
-          <View style={[s.linha, { marginTop: 8 }]}>
-            <Text style={s.txt}>Mínimo</Text>
-            <Campo valor={g.min} style={s.inputPeq} keyboardType="number-pad"
-              onSalvar={(v) => { const n = Math.max(0, Math.round(num(v) ?? 0)); atualizarGrupo(g, { min: n, max: Math.max(g.max, n, 1) }); }} />
-            {!g.eh_tamanho && (
-              <>
-                <Text style={s.txt}>Máximo</Text>
-                <Campo valor={g.max} style={s.inputPeq} keyboardType="number-pad"
+          {g.eh_tamanho ? (
+            <Text style={[s.txt, { marginTop: 8 }]}>O cliente escolhe 1 tamanho (obrigatório)</Text>
+          ) : (
+            <>
+              <View style={[s.linha, { marginTop: 8, flexWrap: 'wrap' }]}>
+                <Text style={s.txt}>O cliente escolhe</Text>
+                {g.min > 0 && (
+                  <>
+                    <Text style={s.txt}>de</Text>
+                    <Campo valor={g.min} style={s.inputMini} keyboardType="number-pad"
+                      onSalvar={(v) => { const n = Math.max(1, Math.round(num(v) ?? 1)); atualizarGrupo(g, { min: n, max: Math.max(g.max, n) }); }} />
+                  </>
+                )}
+                <Text style={s.txt}>até</Text>
+                <Campo valor={g.max} style={s.inputMini} keyboardType="number-pad"
                   onSalvar={(v) => { const n = Math.min(20, Math.max(1, Math.round(num(v) ?? 1))); atualizarGrupo(g, { max: n, min: Math.min(g.min, n) }); }} />
-              </>
-            )}
-          </View>
-          <Text style={s.dica}>{g.min > 0 ? 'Obrigatório' : 'Opcional'}{g.segue_tamanho ? ' • o máximo de sabores segue o tamanho escolhido' : ''}</Text>
-
-          <View style={s.linha}>
-            <Text style={s.txt}>É o grupo de tamanho</Text>
-            <Switch value={!!g.eh_tamanho} onValueChange={(v) => {
-              if (v && gTam && gTam.id !== g.id) return avisar('Já existe', `"${gTam.nome}" já é o grupo de tamanho.`);
-              atualizarGrupo(g, v ? { eh_tamanho: true, segue_tamanho: false, min: 1, max: 1, tipo_preco: 'soma' } : { eh_tamanho: false });
-            }} />
-          </View>
-          {!g.eh_tamanho && gTam && (
-            <View style={s.linha}>
-              <Text style={s.txt}>Sabores de pizza (limite e preço por tamanho)</Text>
-              <Switch value={!!g.segue_tamanho} onValueChange={(v) => atualizarGrupo(g, v ? { segue_tamanho: true, max: Math.max(g.max, 4), tipo_preco: g.tipo_preco === 'soma' ? 'maior' : g.tipo_preco } : { segue_tamanho: false })} />
-            </View>
+              </View>
+              <View style={[s.linha, { marginTop: 6 }]}>
+                <Chip ativo={g.min > 0} onPress={() => g.min === 0 && mudarObrigatorio(g, true)}>Obrigatório</Chip>
+                <Chip ativo={g.min === 0} onPress={() => g.min > 0 && mudarObrigatorio(g, false)}>Opcional</Chip>
+              </View>
+            </>
           )}
-          {!g.eh_tamanho && (g.max > 1 || g.segue_tamanho) && (
-            <View style={[s.linha, { flexWrap: 'wrap' }]}>
-              <Text style={s.txt}>Preço com vários:</Text>
-              <Chip ativo={g.tipo_preco === 'maior'} onPress={() => atualizarGrupo(g, { tipo_preco: 'maior' })}>Mais caro</Chip>
-              <Chip ativo={g.tipo_preco === 'media'} onPress={() => atualizarGrupo(g, { tipo_preco: 'media' })}>Média</Chip>
-              <Chip ativo={g.tipo_preco === 'soma'} onPress={() => atualizarGrupo(g, { tipo_preco: 'soma' })}>Soma</Chip>
+          <Text style={s.dica}>Cliente vê: {g.eh_tamanho ? 'Escolha 1' : regraGrupo(g)}{g.segue_tamanho ? ' • o máximo de sabores segue o tamanho escolhido' : ''}</Text>
+
+          <TouchableOpacity onPress={() => setAvancado({ ...avancado, [g.id]: !aberto })} style={{ paddingVertical: 4 }}>
+            <Text style={s.linkAvancado}>{aberto ? '▾' : '▸'} Opções avançadas (pizza e tamanhos)</Text>
+          </TouchableOpacity>
+          {aberto && (
+            <View style={s.avancado}>
+              <View style={s.linha}>
+                <Text style={[s.txt, { flex: 1 }]}>É o grupo de tamanho (P, M, G...)</Text>
+                <Switch value={!!g.eh_tamanho} onValueChange={(v) => {
+                  if (v && gTam && gTam.id !== g.id) return avisar('Já existe', `"${gTam.nome}" já é o grupo de tamanho.`);
+                  atualizarGrupo(g, v ? { eh_tamanho: true, segue_tamanho: false, min: 1, max: 1, tipo_preco: 'soma' } : { eh_tamanho: false });
+                }} />
+              </View>
+              {!g.eh_tamanho && gTam && (
+                <View style={s.linha}>
+                  <Text style={[s.txt, { flex: 1 }]}>Sabores de pizza (limite e preço por tamanho)</Text>
+                  <Switch value={!!g.segue_tamanho} onValueChange={(v) => atualizarGrupo(g, v ? { segue_tamanho: true, max: Math.max(g.max, 4), tipo_preco: g.tipo_preco === 'soma' ? 'maior' : g.tipo_preco } : { segue_tamanho: false })} />
+                </View>
+              )}
+              {!g.eh_tamanho && !gTam && <Text style={s.dica}>Para sabores com preço por tamanho, marque primeiro um grupo como "grupo de tamanho".</Text>}
+              {!g.eh_tamanho && (g.max > 1 || g.segue_tamanho) && (
+                <View style={[s.linha, { flexWrap: 'wrap' }]}>
+                  <Text style={s.txt}>Preço com vários:</Text>
+                  <Chip ativo={g.tipo_preco === 'maior'} onPress={() => atualizarGrupo(g, { tipo_preco: 'maior' })}>Mais caro</Chip>
+                  <Chip ativo={g.tipo_preco === 'media'} onPress={() => atualizarGrupo(g, { tipo_preco: 'media' })}>Média</Chip>
+                  <Chip ativo={(g.tipo_preco || 'soma') === 'soma'} onPress={() => atualizarGrupo(g, { tipo_preco: 'soma' })}>Soma</Chip>
+                </View>
+              )}
             </View>
           )}
 
@@ -223,12 +293,13 @@ export default function GruposOpcoes({ produto, lojaId, onMudou }) {
                 </View>
               ) : (
                 <View style={[s.linha, { marginTop: 6 }]}>
-                  <Text style={s.txt}>{g.eh_tamanho ? 'Preço extra R$' : 'Preço R$'}</Text>
+                  <Text style={s.txt}>{g.eh_tamanho ? 'Preço a mais R$' : 'Preço R$'}</Text>
                   <Campo valor={Number(o.preco).toFixed(2)} style={s.inputPeq} keyboardType="decimal-pad"
                     onSalvar={(v) => { const n = num(v); if (n == null || n < 0) return avisar('Preço inválido', 'Use por exemplo 8,00.'); atualizarOpcao(o, { preco: n }); }} />
+                  {Number(o.preco) === 0 && <Text style={s.dica}>{g.eh_tamanho ? 'sem acréscimo' : 'grátis / incluso'}</Text>}
                 </View>
               )}
-              {g.eh_tamanho && (
+              {g.eh_tamanho && aberto && (temSabores || o.pedacos) ? (
                 <View style={[s.linha, { flexWrap: 'wrap', marginTop: 6 }]}>
                   <Text style={s.txt}>Pedaços</Text>
                   <Campo valor={o.pedacos ?? ''} style={s.inputPeq} keyboardType="number-pad"
@@ -238,7 +309,7 @@ export default function GruposOpcoes({ produto, lojaId, onMudou }) {
                     <Chip key={n} ativo={(o.max_sabores || 1) === n} onPress={() => atualizarOpcao(o, { max_sabores: n })}>{n}</Chip>
                   ))}
                 </View>
-              )}
+              ) : null}
               <TouchableOpacity onPress={() => removerOpcao(o)} style={{ alignSelf: 'flex-end', marginTop: 4 }}>
                 <Text style={s.remover}>Remover</Text>
               </TouchableOpacity>
@@ -248,11 +319,17 @@ export default function GruposOpcoes({ produto, lojaId, onMudou }) {
             <Text style={s.txtBranco}>+ {g.eh_tamanho ? 'Tamanho' : g.segue_tamanho ? 'Sabor' : 'Opção'}</Text>
           </TouchableOpacity>
         </View>
-      ))}
+        );
+      })}
 
-      <TouchableOpacity style={[s.btn, { backgroundColor: '#555' }]} onPress={novoGrupo}>
-        <Text style={s.txtBranco}>+ Novo grupo</Text>
-      </TouchableOpacity>
+      <View style={[s.grupo, { marginBottom: 0 }]}>
+        <Text style={s.txtEscuro}>Novo grupo de escolhas</Text>
+        <TextInput style={[s.input, { marginTop: 6 }]} value={nomeNovo} onChangeText={setNomeNovo} onSubmitEditing={novoGrupo}
+          placeholder="Ex.: Escolha a carne, Acompanhamentos, Molhos" />
+        <TouchableOpacity style={[s.btn, { backgroundColor: '#555', marginTop: 0 }]} onPress={novoGrupo}>
+          <Text style={s.txtBranco}>+ Novo grupo</Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 }
@@ -269,6 +346,10 @@ const s = StyleSheet.create({
   txtBranco: { color: '#FFF', fontWeight: 'bold' },
   input: { backgroundColor: '#F2F2F2', borderRadius: 8, padding: 10, marginBottom: 6, fontSize: 15 },
   inputPeq: { width: 72, marginBottom: 0, padding: 8 },
+  inputMini: { width: 52, marginBottom: 0, padding: 8, textAlign: 'center' },
+  btnModelo: { backgroundColor: '#FFF', borderWidth: 1, borderColor: '#DDD' },
+  linkAvancado: { color: '#6A1B9A', fontWeight: '600', fontSize: 13 },
+  avancado: { backgroundColor: '#F7F3FA', borderRadius: 8, padding: 8, marginBottom: 6, gap: 6 },
   btn: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 8, alignItems: 'center', marginTop: 6 },
   seta: { paddingHorizontal: 8, paddingVertical: 6, backgroundColor: '#EEE', borderRadius: 6 },
   remover: { color: '#C62828', fontWeight: 'bold' },

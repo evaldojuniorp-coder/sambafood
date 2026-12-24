@@ -15,6 +15,7 @@ import ContaLegal from '../components/ContaLegal';
 import { EMAIL_SUPORTE } from '../lib/contato';
 import { CHAVE_LOJA_PENDENTE } from '../lib/links';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLUNAS_LOJA, definirCobranca, lojaVisivel, textoAdicionais, setorProduto, categoriaLoja, iconeCategoria, fazEntrega, soRetirada } from '../lib/lojas';
 import { mapaGrupos, calcularOpcoes, precoAPartirDe, temOpcoes, tamanhoEscolhido, maxDoGrupo, precoOpcao, fracao } from '../lib/opcoes';
 import { registrarAvisosCliente, desligarAvisosCliente } from '../lib/notificacoes';
@@ -131,6 +132,12 @@ export default function ClienteScreen() {
   const [lojaSelecionada, setLojaSelecionada] = useState(null);
   const [produtos, setProdutos] = useState([]);
   const [carrinho, setCarrinho] = useState([]);
+  // Barra fixa do carrinho: leva direto ao "Finalizar Pedido" sem rolar o cardápio todo
+  const insets = useSafeAreaInsets();
+  const scrollRef = useRef(null);
+  const yCheckout = useRef(null);
+  const [checkoutNaTela, setCheckoutNaTela] = useState(false);
+  useEffect(() => { if (carrinho.length === 0) { yCheckout.current = null; setCheckoutNaTela(false); } }, [carrinho.length, lojaSelecionada?.id]);
   const [adicionaisPorProduto, setAdicionaisPorProduto] = useState({}); // produto_id -> [adicionais]
   const [modalProd, setModalProd] = useState(null);
   const [cartaoPedido, setCartaoPedido] = useState(null); // { id, chave, valor, email } com o formulário de cartão aberto
@@ -799,6 +806,8 @@ export default function ClienteScreen() {
 
   // Cálculos dinâmicos para exibir no resumo do carrinho
   const subtotalAtual = carrinho.reduce((acc, i) => acc + Number(i.preco) * i.qtd, 0);
+  const qtdItensCarrinho = carrinho.reduce((acc, i) => acc + (Number(i.qtd) || 0), 0);
+  const barraCarrinho = aba === 'lojas' && !!lojaSelecionada && carrinho.length > 0;
   const retiradaAtual = (tipoEntrega === 'retirada' || !fazEntrega(lojaSelecionada)) && !!lojaSelecionada?.aceita_retirada;
   const distAtual = !retiradaAtual && lojaSelecionada && latCliente ? calcularDistanciaKm(lojaSelecionada.latitude, lojaSelecionada.longitude, latCliente, lngCliente) : 0;
   const freteAtual = retiradaAtual ? { valor: 0, dentroDoRaio: true } : lojaSelecionada ? calcularFreteLoja(lojaSelecionada, subtotalAtual, distAtual) : { valor: 0, dentroDoRaio: true };
@@ -826,7 +835,17 @@ export default function ClienteScreen() {
         </TouchableOpacity>
       </View>
 
-      <ScrollView contentContainerStyle={s.scroll}>
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={[s.scroll, barraCarrinho && { paddingBottom: 110 + insets.bottom }]}
+        scrollEventThrottle={100}
+        onScroll={(e) => {
+          if (yCheckout.current == null) return;
+          const { contentOffset, layoutMeasurement } = e.nativeEvent;
+          const naTela = contentOffset.y + layoutMeasurement.height > yCheckout.current + 120;
+          if (naTela !== checkoutNaTela) setCheckoutNaTela(naTela);
+        }}
+      >
         {aba === 'lojas' && !lojaSelecionada && (
           <>
             <View style={s.buscaBox}>
@@ -1019,7 +1038,7 @@ export default function ClienteScreen() {
             ))}
 
             {carrinho.length > 0 && (
-              <View style={[s.card, { borderTopWidth: 4, borderTopColor: '#EA1D2C' }]}>
+              <View style={[s.card, { borderTopWidth: 4, borderTopColor: '#EA1D2C' }]} onLayout={(e) => { yCheckout.current = e.nativeEvent.layout.y; }}>
                 <Text style={s.titulo}>🛒 Finalizar Pedido</Text>
                 {carrinho.map((i) => (
                   <View key={i.chave} style={[s.rowBetween, { marginTop: 8, alignItems: 'center' }]}>
@@ -1294,6 +1313,21 @@ export default function ClienteScreen() {
         )}
       </ScrollView>
 
+      {barraCarrinho && !checkoutNaTela && (
+        <View style={[s.barraCarrinho, { paddingBottom: 10 + insets.bottom }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.barraCarrinhoQtd}>{qtdItensCarrinho} {qtdItensCarrinho === 1 ? 'item' : 'itens'} no carrinho</Text>
+            <Text style={s.barraCarrinhoTotal}>R$ {subtotalAtual.toFixed(2)}</Text>
+          </View>
+          <TouchableOpacity
+            style={s.barraCarrinhoBtn}
+            onPress={() => { if (yCheckout.current != null) scrollRef.current?.scrollTo({ y: Math.max(0, yCheckout.current - 8), animated: true }); }}
+          >
+            <Text style={s.txtBranco}>Ver carrinho / Finalizar</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       <Modal visible={!!cartaoPedido} transparent animationType="slide" onRequestClose={cancelarCartao}>
         {cartaoPedido && (
           <CartaoMercadoPago
@@ -1326,7 +1360,7 @@ export default function ClienteScreen() {
                   const sabores = g.segue_tamanho || g.tipo_preco !== 'soma';
                   const ok = escolhidas.length >= g.min && escolhidas.length <= max;
                   const regra = g.min === 0 ? (unica ? 'Opcional' : `Opcional • até ${max}`)
-                    : unica ? 'Obrigatório • escolha 1' : g.min === max ? `Obrigatório • escolha ${max}` : `Obrigatório • escolha de ${g.min} a ${max}`;
+                    : unica ? 'Obrigatório • escolha 1' : g.min === max ? `Obrigatório • escolha ${max}` : g.min === 1 ? `Obrigatório • escolha até ${max}` : `Obrigatório • escolha de ${g.min} a ${max}`;
                   return (
                     <ScrollView>
                       <Text style={s.txt}>Passo {passo + 1} de {grupos.length}</Text>
@@ -1346,7 +1380,7 @@ export default function ClienteScreen() {
                         const preco = precoOpcao(o, tam?.id);
                         const cheio = !marcado && !unica && escolhidas.length >= max;
                         const det = g.eh_tamanho
-                          ? [o.pedacos ? `${o.pedacos} pedaços` : null, (Number(o.max_sabores) || 1) > 1 ? `até ${o.max_sabores} sabores` : '1 sabor'].filter(Boolean).join(' • ')
+                          ? [o.pedacos ? `${o.pedacos} pedaços` : null, !grupos.some((x) => x.segue_tamanho) ? null : (Number(o.max_sabores) || 1) > 1 ? `até ${o.max_sabores} sabores` : '1 sabor'].filter(Boolean).join(' • ')
                           : null;
                         return (
                           <TouchableOpacity key={o.id} disabled={cheio} onPress={() => escolherOpcao(modalProd, g, o)}
@@ -1437,6 +1471,10 @@ const s = StyleSheet.create({
   tabTxt: { fontWeight: '600', color: '#666' },
   tabTxtAtiva: { color: '#EA1D2C', fontWeight: 'bold' },
   scroll: { padding: 16, paddingBottom: 40 },
+  barraCarrinho: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#FFF', paddingHorizontal: 16, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#EEE', elevation: 12, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 8, shadowOffset: { width: 0, height: -2 } },
+  barraCarrinhoQtd: { color: '#555', fontSize: 13 },
+  barraCarrinhoTotal: { color: '#222', fontSize: 18, fontWeight: 'bold' },
+  barraCarrinhoBtn: { backgroundColor: '#EA1D2C', paddingVertical: 14, paddingHorizontal: 18, borderRadius: 10, alignItems: 'center' },
   aviso: { textAlign: 'center', marginTop: 40, color: '#666', fontSize: 16 },
   card: { backgroundColor: '#FFF', borderRadius: 12, padding: 16, marginBottom: 12, elevation: 2 },
   tituloGrande: { fontSize: 22, fontWeight: 'bold', color: '#222', marginBottom: 12 },

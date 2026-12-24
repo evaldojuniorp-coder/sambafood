@@ -684,7 +684,7 @@ export default function LojistaScreen() {
                     </TouchableOpacity>
                   </View>
                   <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#6A1B9A', marginTop: 8, alignSelf: 'flex-start' }]} onPress={() => setProdOpcoesAberto(prodOpcoesAberto === prod.id ? null : prod.id)}>
-                    <Text style={s.txtBranco}>🍕 Opções / Pizza (tamanho, sabores, massa, borda)</Text>
+                    <Text style={s.txtBranco}>⚙️ Opções do produto (escolhas, acompanhamentos, tamanhos)</Text>
                   </TouchableOpacity>
                   {prodOpcoesAberto === prod.id && <GruposOpcoes produto={prod} lojaId={loja.id} onMudou={() => carregarProdutos(loja.id)} />}
                   {prodAdicionaisAberto === prod.id && (
