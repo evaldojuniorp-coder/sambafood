@@ -269,7 +269,7 @@ export default function LojistaScreen() {
   }
 
   async function carregarPedidos(lojaId) {
-    const { data } = await supabase.from('pedidos').select('*, pedido_itens(*), perfis(nome, telefone)').eq('loja_id', lojaId).neq('status', 'aguardando_pagamento').neq('status', 'cancelado').order('criado_em', { ascending: false });
+    const { data } = await supabase.from('pedidos').select('*, pedido_itens(*), perfis(nome)').eq('loja_id', lojaId).neq('status', 'aguardando_pagamento').neq('status', 'cancelado').order('criado_em', { ascending: false });
     if (data) setPedidos(data);
   }
 
@@ -402,7 +402,6 @@ export default function LojistaScreen() {
       `🧾 Pedido *#${p.id.slice(0, 6).toUpperCase()}*`,
       '',
       `👤 Cliente: *${p.perfis?.nome || '—'}*`,
-      p.perfis?.telefone ? `📞 WhatsApp do cliente (se der algo errado): ${p.perfis.telefone}` : null,
       `📍 Endereço: ${p.endereco_entrega}`,
       `🗺️ Rota no mapa: ${rota}`,
       '',

@@ -1275,7 +1275,7 @@ export default function ClienteScreen() {
           <>
             <View style={s.card}>
               <Text style={s.titulo}>👤 {perfil?.nome || 'Minha conta'}</Text>
-              <Text style={s.txt}>Seu número fica com o SambaFood e só vai para o motoboy da sua entrega, se ele precisar te achar. A loja fala com você pelo chat do app.</Text>
+              <Text style={s.txt}>Seu número fica só com o SambaFood. A loja e o motoboy falam com você pelo chat do app.</Text>
               <TextInput style={[s.input, { marginTop: 10 }]} placeholder="WhatsApp com DDD (ex.: 21 99999-9999)" keyboardType="phone-pad" value={novoTelefone} onChangeText={setNovoTelefone} />
               <TouchableOpacity style={[s.btnPrincipal, salvandoTel && { opacity: 0.6 }]} onPress={salvarTelefone} disabled={salvandoTel}>
                 <Text style={s.txtBranco}>Salvar WhatsApp</Text>
