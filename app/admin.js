@@ -8,6 +8,7 @@ import { supabase } from '../lib/supabase';
 import { textoPlano } from '../components/PlanoLoja';
 import { COLUNAS_LOJA, mensalidadeEmDia, DIAS_TOLERANCIA } from '../lib/lojas';
 import { avisar, confirmar } from '../lib/avisar';
+import OcorrenciasAdmin from '../components/OcorrenciasAdmin';
 
 // Datas no horário de Brasília (UTC-3, sem horário de verão)
 const hojeBR = () => new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
@@ -278,6 +279,7 @@ export default function AdminScreen() {
 
   return (
     <ScrollView contentContainerStyle={s.scroll}>
+      <OcorrenciasAdmin />
       <View style={[s.card, { backgroundColor: '#1B5E20' }]}>
         <Text style={{ color: '#C8E6C9', fontWeight: 'bold' }}>💵 FATURAMENTO DAS LOJAS NO MÊS</Text>
         <Text style={{ color: '#FFF', fontSize: 32, fontWeight: 'bold', marginTop: 4 }}>

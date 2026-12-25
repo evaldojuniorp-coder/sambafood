@@ -14,6 +14,7 @@ import CartaoMercadoPago from '../components/CartaoMercadoPago';
 import MapaEntregador from '../components/MapaEntregador';
 import ContaLegal from '../components/ContaLegal';
 import CarrosselCupons from '../components/CarrosselCupons';
+import AjudaPedido from '../components/AjudaPedido';
 import EscolherNoMapa, { enderecoDoPonto } from '../components/EscolherNoMapa';
 import { EMAIL_SUPORTE } from '../lib/contato';
 import { CHAVE_LOJA_PENDENTE } from '../lib/links';
@@ -39,6 +40,11 @@ function rotuloStatus(status, tipo) {
     if (status === 'entregue') return 'Retirado';
   }
   return STATUS_LABEL[status] || status;
+}
+
+function ocorrenciaDe(p) {
+  const r = p?.reclamacoes;
+  return Array.isArray(r) ? r[0] || null : r || null;
 }
 
 function horaCurta(t) {
@@ -270,6 +276,10 @@ export default function ClienteScreen() {
     supabase.channel(`pedidos-cliente-${Date.now()}`).on(
       'postgres_changes',
       { event: 'UPDATE', schema: 'public', table: 'pedidos', filter: `cliente_id=eq.${uid}` },
+      () => carregarMeusPedidos(uid)
+    ).on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'reclamacoes', filter: `cliente_id=eq.${uid}` },
       () => carregarMeusPedidos(uid)
     ).on(
       'postgres_changes',
@@ -672,7 +682,7 @@ export default function ClienteScreen() {
   async function carregarMeusPedidos(uid) {
     const { data } = await supabase
       .from('pedidos')
-      .select('*, lojas(nome, latitude, longitude), pedido_itens(*), mensagens_pedido(autor_tipo, criado_em)')
+      .select('*, lojas(nome, latitude, longitude), pedido_itens(*), mensagens_pedido(autor_tipo, criado_em), reclamacoes(*)')
       .eq('cliente_id', uid)
       .order('criado_em', { ascending: false });
     if (data) setMeusPedidos(data);
@@ -1398,7 +1408,7 @@ export default function ClienteScreen() {
             <View key={p.id} style={s.card}>
               <View style={s.rowBetween}>
                 <Text style={s.titulo}>{p.lojas?.nome}</Text>
-                <Text style={s.badge}>{(rotuloStatus(p.status, p.tipo_entrega)).toUpperCase()}</Text>
+                <Text style={s.badge}>{(ocorrenciaDe(p)?.status === 'aguardando_cliente' ? 'Entrega em análise' : rotuloStatus(p.status, p.tipo_entrega)).toUpperCase()}</Text>
               </View>
               <Text style={s.txt}>{new Date(p.criado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} • Total R$ {Number(p.total_cliente).toFixed(2)}</Text>
 
@@ -1496,6 +1506,8 @@ export default function ClienteScreen() {
                   <Text style={s.txtBranco}>💬 Entrar em contato com a loja{naoLidas(p) > 0 ? `  •  ${naoLidas(p)} ${naoLidas(p) > 1 ? 'mensagens novas' : 'mensagem nova'}` : ''}</Text>
                 </TouchableOpacity>
               )}
+
+              <AjudaPedido pedido={p} ocorrencia={ocorrenciaDe(p)} userId={userId} onMudou={() => carregarMeusPedidos(userId)} />
 
               {['entregue', 'cancelado'].includes(p.status) && (
                 <TouchableOpacity style={[s.btnPrincipal, { marginTop: 8 }]} onPress={() => pedirDeNovo(p)}>

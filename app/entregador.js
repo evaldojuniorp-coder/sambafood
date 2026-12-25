@@ -65,6 +65,20 @@ export default function EntregadorScreen() {
     setAtivo(true);
   }
 
+  async function clienteSemCodigo() {
+    const ok = await confirmar('Cliente sem código?', 'Só use se você entregou na mão do cliente e ele não tem o código. O cliente vai confirmar no app; sem resposta em 30 minutos, o SambaFood analisa.', 'Avisar');
+    if (!ok) return;
+    const { data, error } = await supabase.rpc('entregador_sem_codigo', { p_token: String(token) });
+    if (error) return avisar('Ops', 'Não foi possível avisar. Tente de novo.');
+    if (data === 'ja_em_analise') return avisar('Já avisado', 'Este pedido já está em análise.');
+    if (data !== 'ok') return avisar('Ops', 'Este pedido já foi finalizado.');
+    await pararGpsSegundoPlano();
+    setSegundoPlano(false);
+    setAtivo(false);
+    setEntregue(true);
+    avisar('Entrega em análise', 'O cliente vai confirmar no app. Obrigado!');
+  }
+
   async function confirmarEntrega() {
     if (codigo.trim().length !== 4) return avisar('Código de entrega', 'Peça ao cliente o código de 4 dígitos que aparece no app dele.');
     const { data, error } = await supabase.rpc('entregador_confirmar_entrega', { p_token: String(token), p_codigo: codigo.trim() });
@@ -155,6 +169,9 @@ export default function EntregadorScreen() {
           />
           <TouchableOpacity style={[s.btn, { backgroundColor: '#1E88E5', marginTop: 10 }]} onPress={confirmarEntrega}>
             <Text style={s.btnTxt}>✅ Confirmar entrega</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={{ marginTop: 14, alignItems: 'center' }} onPress={clienteSemCodigo}>
+            <Text style={{ color: '#C62828', fontWeight: 'bold', fontSize: 15 }}>Cliente sem código</Text>
           </TouchableOpacity>
         </View>
       )}

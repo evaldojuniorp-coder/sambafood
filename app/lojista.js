@@ -8,6 +8,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
+import OcorrenciasLoja from '../components/OcorrenciasLoja';
 import { copiar, compartilhar } from '../lib/compartilhar';
 import { avisar, confirmar } from '../lib/avisar';
 import { registrarAvisosLoja, desligarAvisosLoja } from '../lib/notificacoes';
@@ -461,6 +462,7 @@ export default function LojistaScreen() {
             onVoltar={() => setChatPedido(null)}
           />
         )}
+        {aba === 'pedidos' && !chatPedido && loja && <OcorrenciasLoja loja={loja} />}
         {aba === 'pedidos' && !chatPedido && loja && (
           <View style={s.card}>
             <Text style={s.titulo}>🕒 Movimento agora</Text>
