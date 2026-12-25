@@ -480,7 +480,7 @@ export default function LojistaScreen() {
                 <Text style={s.titulo}>Pedido #{p.id.slice(0, 6).toUpperCase()}</Text>
                 <Text style={s.badge}>{p.status.toUpperCase()}</Text>
               </View>
-              <Text style={s.txt}>👤 {p.perfis?.nome}{p.perfis?.telefone ? ` • 📱 ${p.perfis.telefone}` : ''}</Text>
+              <Text style={s.txt}>👤 {p.perfis?.nome}</Text>
               <View style={s.rowGap}>
                 <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#F57C00' }]} onPress={() => setChatPedido(p)}>
                   <Text style={s.txtBranco}>💬 Mensagem ao cliente</Text>
