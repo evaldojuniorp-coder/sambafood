@@ -6,6 +6,7 @@ import {
 import * as Location from 'expo-location';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { supabase } from '../lib/supabase';
+import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
 import { copiar, compartilhar } from '../lib/compartilhar';
 import { avisar, confirmar } from '../lib/avisar';
 import ChatPedido from '../components/ChatPedido';
@@ -868,7 +869,7 @@ export default function ClienteScreen() {
     if (error) { setFavoritos(favoritos); avisar('Ops', 'Não deu para salvar o favorito. Tente de novo.'); }
   }
 
-  if (carregando) return <View style={s.centro}><ActivityIndicator size="large" color="#EA1D2C" /></View>;
+  if (carregando) return <View style={s.centro}><ActivityIndicator size="large" color={cores.primaria} /></View>;
 
   // Setores da loja aberta, na ordem em que o dono cadastrou (Outros por último)
   // Categorias da tela inicial: só as que têm loja, as com mais lojas primeiro (Outros por último)
@@ -1003,7 +1004,7 @@ export default function ClienteScreen() {
                 {resultado.produtos.map((p) => (
                   <TouchableOpacity key={p.id} style={s.card} onPress={() => abrirLojaPorId(p.loja_id)}>
                     <View style={s.rowBetween}>
-                      {p.imagem_url ? <Image source={{ uri: p.imagem_url }} style={{ width: 56, height: 56, borderRadius: 8, marginRight: 12 }} /> : null}
+                      {p.imagem_url ? <Image source={{ uri: p.imagem_url }} style={[s.produtoImg, { width: 60, height: 60 }]} /> : null}
                       <View style={{ flex: 1 }}>
                         <Text style={s.titulo}>{p.nome}</Text>
                         <Text style={s.txt}>{p.lojas?.nome}{p.lojas?.aberta ? '' : ' • fechada agora'}</Text>
@@ -1043,10 +1044,10 @@ export default function ClienteScreen() {
               </TouchableOpacity>
             )}
             {!resultado && lojasFiltradas.map((l) => (
-              <TouchableOpacity key={l.id} style={[s.card, { flexDirection: 'row', alignItems: 'center' }, !l.aberta && { opacity: 0.6 }]} onPress={() => abrirLoja(l)}>
+              <TouchableOpacity key={l.id} style={[s.card, s.lojaCard, !l.aberta && { opacity: 0.6 }]} onPress={() => abrirLoja(l)}>
                 {l.logo_url
-                  ? <Image source={{ uri: l.logo_url }} style={{ width: 64, height: 64, borderRadius: 16, marginRight: 12, backgroundColor: '#EEE' }} />
-                  : <View style={{ width: 64, height: 64, borderRadius: 16, marginRight: 12, backgroundColor: '#FFE5E7', justifyContent: 'center', alignItems: 'center' }}><Text style={{ fontSize: 24, fontWeight: 'bold', color: '#EA1D2C' }}>{(l.nome || '?').trim().charAt(0).toUpperCase()}</Text></View>}
+                  ? <Image source={{ uri: l.logo_url }} style={s.lojaLogo} />
+                  : <View style={s.lojaLogoVazio}><Text style={s.lojaLogoLetra}>{(l.nome || '?').trim().charAt(0).toUpperCase()}</Text></View>}
                 <View style={{ flex: 1 }}>
                   <View style={s.rowBetween}>
                     <Text style={[s.titulo, { flex: 1 }]} numberOfLines={1}>{l.nome}</Text>
@@ -1057,12 +1058,15 @@ export default function ClienteScreen() {
                       {l.aberta ? 'ABERTA' : 'FECHADA'}
                     </Text>
                   </View>
-                  <Text style={s.txt}>
-                    {l.nota_qtd > 0 ? `⭐ ${Number(l.nota_media).toFixed(1).replace('.', ',')} (${l.nota_qtd})` : '✨ Novo'} • 🕒 {tempoEstimado(l, latCliente ? calcularDistanciaKm(l.latitude, l.longitude, latCliente, lngCliente) : null)}
-                  </Text>
-                  <Text style={s.txt}>{l.categoria} • {soRetirada(l)
-                    ? `📍 ${latCliente ? `${calcularDistanciaKm(l.latitude, l.longitude, latCliente, lngCliente)} km` : 'Retirar na loja'}`
-                    : `${l.tipo_frete === 'fixo' ? `Entrega R$ ${Number(l.frete_fixo_valor).toFixed(2)}` : `Entrega a partir de R$ ${Number(l.frete_base_valor).toFixed(2)}`}${l.aceita_retirada ? ' • 🏃 Retirada' : ''}`}</Text>
+                  <Text style={[s.txt, { marginTop: 2 }]} numberOfLines={1}>{l.categoria}</Text>
+                  <View style={s.chips}>
+                    <Text style={s.chip}>{l.nota_qtd > 0 ? `⭐ ${Number(l.nota_media).toFixed(1).replace('.', ',')} (${l.nota_qtd})` : '✨ Novo'}</Text>
+                    <Text style={s.chip}>🕒 {tempoEstimado(l, latCliente ? calcularDistanciaKm(l.latitude, l.longitude, latCliente, lngCliente) : null)}</Text>
+                    {soRetirada(l)
+                      ? <Text style={s.chip}>{`📍 ${latCliente ? `${calcularDistanciaKm(l.latitude, l.longitude, latCliente, lngCliente)} km` : 'Retirar na loja'}`}</Text>
+                      : <Text style={s.chip}>{l.tipo_frete === 'fixo' ? `Entrega R$ ${Number(l.frete_fixo_valor).toFixed(2)}` : `Entrega a partir de R$ ${Number(l.frete_base_valor).toFixed(2)}`}</Text>}
+                    {!soRetirada(l) && l.aceita_retirada ? <Text style={s.chip}>🏃 Retirada</Text> : null}
+                  </View>
                   {soRetirada(l) && <Text style={[s.badge, { alignSelf: 'flex-start', marginTop: 4, backgroundColor: '#FFF3E0', color: '#E65100' }]}>SÓ RETIRADA</Text>}
                 </View>
               </TouchableOpacity>
@@ -1077,8 +1081,8 @@ export default function ClienteScreen() {
 
         {aba === 'lojas' && lojaSelecionada && (
           <>
-            <TouchableOpacity onPress={() => setLojaSelecionada(null)} style={{ marginBottom: 10 }}>
-              <Text style={{ color: '#EA1D2C', fontWeight: 'bold' }}>← Voltar para todas as lojas</Text>
+            <TouchableOpacity onPress={() => setLojaSelecionada(null)} style={s.voltar}>
+              <Text style={s.voltarTxt}>← Voltar para todas as lojas</Text>
             </TouchableOpacity>
 
             <Text style={s.tituloGrande}>{lojaSelecionada.nome}</Text>
@@ -1130,10 +1134,10 @@ export default function ClienteScreen() {
               return (
                 <View key={prod.id} style={s.card}>
                   <View style={s.rowBetween}>
-                    {prod.imagem_url ? <Image source={{ uri: prod.imagem_url }} style={{ width: 72, height: 72, borderRadius: 8, marginRight: 12 }} /> : null}
+                    {prod.imagem_url ? <Image source={{ uri: prod.imagem_url }} style={s.produtoImg} /> : null}
                     <View style={{ flex: 1 }}>
                       <Text style={s.titulo}>{prod.nome}</Text>
-                      <Text style={s.txt}>{prod.descricao}</Text>
+                      <Text style={s.txt} numberOfLines={2}>{prod.descricao}</Text>
                       <Text style={s.preco}>
                         {temOpcoes(gruposPorProduto[prod.id]) ? `a partir de R$ ${precoAPartirDe(prod, gruposPorProduto[prod.id]).toFixed(2)}` : `R$ ${Number(prod.preco).toFixed(2)}`}
                       </Text>
@@ -1144,7 +1148,7 @@ export default function ClienteScreen() {
                           <TouchableOpacity style={s.btnQtd} onPress={() => removerDoCarrinho(prod.id)}>
                             <Text style={s.txtBranco}>-</Text>
                           </TouchableOpacity>
-                          <Text style={{ fontWeight: 'bold', alignSelf: 'center' }}>{noCarrinho.qtd}</Text>
+                          <Text style={{ fontWeight: '800', alignSelf: 'center', minWidth: 16, textAlign: 'center', color: cores.texto }}>{noCarrinho.qtd}</Text>
                         </>
                       )}
                       <TouchableOpacity style={s.btnQtd} onPress={() => adicionarAoCarrinho(prod)}>
@@ -1159,7 +1163,7 @@ export default function ClienteScreen() {
             ))}
 
             {carrinho.length > 0 && (
-              <View style={[s.card, { borderTopWidth: 4, borderTopColor: '#EA1D2C' }]} onLayout={(e) => { yCheckout.current = e.nativeEvent.layout.y; }}>
+              <View style={[s.card, { borderTopWidth: 4, borderTopColor: cores.primaria, padding: espaco.lg }]} onLayout={(e) => { yCheckout.current = e.nativeEvent.layout.y; }}>
                 <Text style={s.titulo}>🛒 Finalizar Pedido</Text>
                 {carrinho.map((i) => (
                   <View key={i.chave} style={[s.rowBetween, { marginTop: 8, alignItems: 'center' }]}>
@@ -1322,7 +1326,7 @@ export default function ClienteScreen() {
               <LinhaDoTempo p={p} />
 
               <TouchableOpacity onPress={() => setPedidoExpandido(pedidoExpandido === p.id ? null : p.id)}>
-                <Text style={{ color: '#EA1D2C', fontWeight: 'bold', marginTop: 8 }}>{pedidoExpandido === p.id ? '▲ Esconder detalhes' : '▼ Ver detalhes do pedido'}</Text>
+                <Text style={s.link}>{pedidoExpandido === p.id ? '▲ Esconder detalhes' : '▼ Ver detalhes do pedido'}</Text>
               </TouchableOpacity>
               {pedidoExpandido === p.id && (
                 <View style={s.resumoBox}>
@@ -1438,7 +1442,7 @@ export default function ClienteScreen() {
       </ScrollView>
 
       {barraCarrinho && !checkoutNaTela && (
-        <View style={[s.barraCarrinho, { paddingBottom: 10 + insets.bottom }]}>
+        <View style={[s.barraCarrinho, { paddingBottom: 12, bottom: 8 + insets.bottom }]}>
           <View style={{ flex: 1 }}>
             <Text style={s.barraCarrinhoQtd}>{qtdItensCarrinho} {qtdItensCarrinho === 1 ? 'item' : 'itens'} no carrinho</Text>
             <Text style={s.barraCarrinhoTotal}>R$ {subtotalAtual.toFixed(2)}</Text>
@@ -1587,68 +1591,79 @@ export default function ClienteScreen() {
 }
 
 const s = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F7F7F9' },
-  centro: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  tabs: { flexDirection: 'row', backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#F0F0F0' },
-  tab: { flex: 1, padding: 14, alignItems: 'center', borderBottomWidth: 3, borderBottomColor: 'transparent' },
-  tabAtiva: { borderBottomColor: '#EA1D2C' },
-  tabTxt: { fontWeight: '600', color: '#666' },
-  tabTxtAtiva: { color: '#EA1D2C', fontWeight: 'bold' },
-  scroll: { padding: 16, paddingBottom: 40 },
-  barraCarrinho: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#FFF', paddingHorizontal: 16, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#EEE', elevation: 12, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 8, shadowOffset: { width: 0, height: -2 } },
-  barraCarrinhoQtd: { color: '#555', fontSize: 13 },
-  barraCarrinhoTotal: { color: '#222', fontSize: 18, fontWeight: 'bold' },
-  barraCarrinhoBtn: { backgroundColor: '#EA1D2C', paddingVertical: 14, paddingHorizontal: 18, borderRadius: 10, alignItems: 'center' },
-  aviso: { textAlign: 'center', marginTop: 40, color: '#666', fontSize: 16 },
-  card: { backgroundColor: '#FFF', borderRadius: 16, padding: 14, marginBottom: 12, elevation: 2, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 10, shadowOffset: { width: 0, height: 2 } },
-  tituloGrande: { fontSize: 22, fontWeight: 'bold', color: '#222', marginBottom: 12 },
-  titulo: { fontSize: 17, fontWeight: 'bold', color: '#222' },
+  container: { flex: 1, backgroundColor: cores.fundo },
+  centro: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: cores.fundo },
+  tabs: { flexDirection: 'row', backgroundColor: cores.superficie, paddingHorizontal: espaco.sm, paddingTop: espaco.xs, borderBottomWidth: 1, borderBottomColor: cores.borda, ...sombras.suave, zIndex: 2 },
+  tab: { flex: 1, paddingVertical: espaco.md + 2, alignItems: 'center', borderBottomWidth: 3, borderBottomColor: 'transparent' },
+  tabAtiva: { borderBottomColor: cores.primaria },
+  tabTxt: { fontWeight: fonte.peso.semi, color: cores.textoSuave, fontSize: fonte.tamanho.md },
+  tabTxtAtiva: { color: cores.primaria, fontWeight: fonte.peso.extra },
+  scroll: { padding: espaco.lg, paddingBottom: 40, width: '100%', maxWidth: 760, alignSelf: 'center' },
+  barraCarrinho: { position: 'absolute', left: espaco.md, right: espaco.md, bottom: espaco.sm, flexDirection: 'row', alignItems: 'center', gap: espaco.md, backgroundColor: cores.superficie, paddingHorizontal: espaco.lg, paddingTop: espaco.md, borderRadius: raio.xl, borderWidth: 1, borderColor: cores.borda, maxWidth: 736, alignSelf: 'center', ...sombras.forte },
+  barraCarrinhoQtd: { color: cores.textoSuave, fontSize: fonte.tamanho.sm, fontWeight: fonte.peso.semi },
+  barraCarrinhoTotal: { color: cores.texto, fontSize: fonte.tamanho.xl, fontWeight: fonte.peso.extra, marginTop: 1 },
+  barraCarrinhoBtn: { backgroundColor: cores.primaria, paddingVertical: espaco.md + 2, paddingHorizontal: espaco.xl, borderRadius: raio.pill, alignItems: 'center', ...sombras.suave },
+  aviso: { textAlign: 'center', marginTop: 40, color: cores.textoSuave, fontSize: fonte.tamanho.base, lineHeight: 22 },
+  card: { backgroundColor: cores.superficie, borderRadius: raio.lg, padding: espaco.lg - 2, marginBottom: espaco.md, borderWidth: 1, borderColor: cores.borda, ...sombras.suave },
+  tituloGrande: { fontSize: fonte.tamanho.xxl, fontWeight: fonte.peso.extra, color: cores.texto, marginBottom: espaco.sm, letterSpacing: -0.3 },
+  titulo: { fontSize: fonte.tamanho.lg - 1, fontWeight: fonte.peso.negrito, color: cores.texto },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  rowGap: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  badge: { backgroundColor: '#E8F5E9', color: '#2E7D32', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20, overflow: 'hidden', fontWeight: 'bold', fontSize: 12 },
-  txt: { color: '#555', fontSize: 14, marginTop: 4 },
-  verde: { color: '#2E7D32', fontWeight: 'bold', fontSize: 14, marginTop: 4 },
-  preco: { color: '#EA1D2C', fontWeight: 'bold', fontSize: 16, marginTop: 6 },
-  btnQtd: { backgroundColor: '#EA1D2C', width: 32, height: 32, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
-  input: { backgroundColor: '#F4F4F6', borderRadius: 12, padding: 13, marginTop: 10, fontSize: 15 },
-  btnGps: { backgroundColor: '#1E88E5', padding: 14, borderRadius: 12, alignItems: 'center', marginTop: 8 },
-  btnMapa: { padding: 13, borderRadius: 12, alignItems: 'center', marginTop: 8, borderWidth: 1.5, borderColor: '#1E88E5', backgroundColor: '#FFF' },
-  btnCupom: { backgroundColor: '#333', paddingHorizontal: 16, paddingVertical: 13, borderRadius: 8, marginTop: 10 },
-  btnPag: { flex: 1, padding: 10, borderRadius: 8, borderWidth: 1, borderColor: '#CCC', alignItems: 'center', marginTop: 6 },
-  chipSetor: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, borderColor: '#CCC', backgroundColor: '#FFF' },
-  chipSetorAtivo: { backgroundColor: '#EA1D2C', borderColor: '#EA1D2C' },
-  tituloSetor: { fontSize: 17, fontWeight: 'bold', color: '#222', marginTop: 6, marginBottom: 8 },
-  btnPagAtivo: { backgroundColor: '#EA1D2C', borderColor: '#EA1D2C' },
-  resumoBox: { backgroundColor: '#F9F9F9', padding: 12, borderRadius: 8, marginTop: 12 },
-  totalTxt: { fontSize: 18, fontWeight: 'bold', color: '#222', marginTop: 6 },
-  btnPrincipal: { backgroundColor: '#EA1D2C', padding: 16, borderRadius: 14, alignItems: 'center', marginTop: 12 },
-  txtBranco: { color: '#FFF', fontWeight: 'bold' },
-  txtEscuro: { color: '#444', fontWeight: 'bold', fontSize: 12 },
-  btnSair: { padding: 16, alignItems: 'center' },
-  txtSair: { color: '#C62828', fontWeight: 'bold' },
-  linha: { marginTop: 14, marginBottom: 4 },
+  rowGap: { flexDirection: 'row', gap: espaco.sm, alignItems: 'center' },
+  badge: { backgroundColor: cores.sucessoClaro, color: cores.sucesso, paddingHorizontal: espaco.sm + 2, paddingVertical: 4, borderRadius: raio.pill, overflow: 'hidden', fontWeight: fonte.peso.extra, fontSize: fonte.tamanho.xs, letterSpacing: 0.4 },
+  txt: { color: cores.textoMedio, fontSize: fonte.tamanho.md, marginTop: espaco.xs, lineHeight: 20 },
+  verde: { color: cores.sucesso, fontWeight: fonte.peso.negrito, fontSize: fonte.tamanho.md, marginTop: espaco.xs },
+  preco: { color: cores.texto, fontWeight: fonte.peso.extra, fontSize: fonte.tamanho.base + 1, marginTop: espaco.sm },
+  btnQtd: { backgroundColor: cores.primaria, width: 34, height: 34, borderRadius: 17, justifyContent: 'center', alignItems: 'center', ...sombras.suave },
+  input: { backgroundColor: cores.superficieAlt, borderRadius: raio.md, paddingVertical: espaco.md + 1, paddingHorizontal: espaco.lg - 2, marginTop: espaco.sm + 2, fontSize: fonte.tamanho.base, color: cores.texto, borderWidth: 1, borderColor: cores.borda },
+  btnGps: { backgroundColor: cores.info, paddingVertical: espaco.md + 2, paddingHorizontal: espaco.lg, borderRadius: raio.md, alignItems: 'center', marginTop: espaco.sm },
+  btnMapa: { paddingVertical: espaco.md + 1, paddingHorizontal: espaco.lg, borderRadius: raio.md, alignItems: 'center', marginTop: espaco.sm, borderWidth: 1.5, borderColor: cores.info, backgroundColor: cores.superficie },
+  btnCupom: { backgroundColor: cores.escuro, paddingHorizontal: espaco.lg + 2, paddingVertical: espaco.md + 1, borderRadius: raio.md, marginTop: espaco.sm + 2 },
+  btnPag: { flex: 1, paddingVertical: espaco.md, paddingHorizontal: espaco.sm, borderRadius: raio.md, borderWidth: 1.5, borderColor: cores.borda, backgroundColor: cores.superficie, alignItems: 'center', marginTop: espaco.sm - 2 },
+  chipSetor: { paddingVertical: espaco.sm, paddingHorizontal: espaco.lg - 2, borderRadius: raio.pill, borderWidth: 1, borderColor: cores.borda, backgroundColor: cores.superficie },
+  chipSetorAtivo: { backgroundColor: cores.primaria, borderColor: cores.primaria },
+  tituloSetor: { fontSize: fonte.tamanho.lg, fontWeight: fonte.peso.extra, color: cores.texto, marginTop: espaco.md, marginBottom: espaco.sm + 2 },
+  btnPagAtivo: { backgroundColor: cores.primaria, borderColor: cores.primaria },
+  resumoBox: { backgroundColor: cores.superficieAlt, padding: espaco.md + 2, borderRadius: raio.md, marginTop: espaco.md },
+  totalTxt: { fontSize: fonte.tamanho.xl - 1, fontWeight: fonte.peso.extra, color: cores.texto, marginTop: espaco.sm, paddingTop: espaco.sm, borderTopWidth: 1, borderTopColor: cores.borda },
+  btnPrincipal: { backgroundColor: cores.primaria, paddingVertical: espaco.lg, paddingHorizontal: espaco.lg, borderRadius: raio.pill, alignItems: 'center', marginTop: espaco.md, ...sombras.suave },
+  txtBranco: { color: cores.branco, fontWeight: fonte.peso.negrito, fontSize: fonte.tamanho.md },
+  txtEscuro: { color: cores.textoMedio, fontWeight: fonte.peso.negrito, fontSize: fonte.tamanho.sm },
+  btnSair: { padding: espaco.lg, alignItems: 'center' },
+  txtSair: { color: cores.erro, fontWeight: fonte.peso.negrito },
+  linha: { marginTop: espaco.lg - 2, marginBottom: espaco.xs, padding: espaco.md, backgroundColor: cores.superficieAlt, borderRadius: raio.md },
   ponto: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, justifyContent: 'center', alignItems: 'center' },
-  pontoTxt: { color: '#FFF', fontSize: 11, fontWeight: 'bold' },
-  traco: { width: 2, flex: 1, minHeight: 14 },
-  etapaTitulo: { fontSize: 14, fontWeight: 'bold', color: '#222' },
-  etapaHora: { fontSize: 12, color: '#777' },
-  etapaSub: { fontSize: 12, color: '#777', marginTop: 2 },
-  secao: { fontSize: 18, fontWeight: '800', color: '#1A1A1A', marginTop: 8, marginBottom: 10 },
-  catItem: { width: 72, alignItems: 'center' },
-  catIcone: { width: 60, height: 60, borderRadius: 30, backgroundColor: '#FFF', borderWidth: 2, borderColor: '#EEE', justifyContent: 'center', alignItems: 'center', elevation: 1 },
-  catIconeAtivo: { borderColor: '#EA1D2C', backgroundColor: '#FFE5E7' },
-  catTxt: { fontSize: 12, color: '#444', fontWeight: 'bold', marginTop: 4, textAlign: 'center' },
-  localTopo: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10, paddingVertical: 4 },
-  localRotulo: { fontSize: 13, color: '#777' },
-  localTxt: { flexShrink: 1, fontSize: 14, color: '#222', fontWeight: '700' },
-  localSeta: { fontSize: 13, color: '#EA1D2C' },
-  localFundo: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'flex-end' },
-  localCaixa: { backgroundColor: '#FFF', borderTopLeftRadius: 18, borderTopRightRadius: 18, padding: 20, paddingBottom: 34 },
-  localTitulo: { fontSize: 18, fontWeight: '800', color: '#1A1A1A', marginBottom: 4 },
-  localOpcao: { paddingVertical: 14, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: '#EEE', marginBottom: 10 },
-  localOpcaoTxt: { fontSize: 15, fontWeight: '700', color: '#222' },
-  buscaBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FFF', borderRadius: 14, paddingHorizontal: 14, marginBottom: 16, elevation: 2, borderWidth: 1, borderColor: '#EEE', shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } },
-  buscaInput: { flex: 1, paddingVertical: 12, fontSize: 15 },
+  pontoTxt: { color: cores.branco, fontSize: fonte.tamanho.xs, fontWeight: fonte.peso.negrito },
+  traco: { width: 2, flex: 1, minHeight: 14, borderRadius: 1 },
+  etapaTitulo: { fontSize: fonte.tamanho.md, fontWeight: fonte.peso.negrito, color: cores.texto },
+  etapaHora: { fontSize: fonte.tamanho.sm, color: cores.textoSuave, fontWeight: fonte.peso.semi },
+  etapaSub: { fontSize: fonte.tamanho.sm, color: cores.textoSuave, marginTop: 2 },
+  secao: { fontSize: fonte.tamanho.xl - 1, fontWeight: fonte.peso.extra, color: cores.texto, marginTop: espaco.md, marginBottom: espaco.md, letterSpacing: -0.2 },
+  catItem: { width: 74, alignItems: 'center' },
+  catIcone: { width: 62, height: 62, borderRadius: raio.xl, backgroundColor: cores.superficie, borderWidth: 1.5, borderColor: cores.borda, justifyContent: 'center', alignItems: 'center', ...sombras.suave },
+  catIconeAtivo: { borderColor: cores.primaria, backgroundColor: cores.primariaClara },
+  catTxt: { fontSize: fonte.tamanho.sm, color: cores.textoMedio, fontWeight: fonte.peso.semi, marginTop: espaco.xs + 2, textAlign: 'center' },
+  localTopo: { flexDirection: 'row', alignItems: 'center', gap: espaco.sm - 2, marginBottom: espaco.md, paddingVertical: espaco.sm + 2, paddingHorizontal: espaco.md + 2, backgroundColor: cores.superficie, borderRadius: raio.pill, borderWidth: 1, borderColor: cores.borda, alignSelf: 'flex-start', maxWidth: '100%', ...sombras.suave },
+  localRotulo: { fontSize: fonte.tamanho.sm, color: cores.textoSuave, fontWeight: fonte.peso.semi },
+  localTxt: { flexShrink: 1, fontSize: fonte.tamanho.md, color: cores.texto, fontWeight: fonte.peso.extra },
+  localSeta: { fontSize: fonte.tamanho.md, color: cores.primaria, fontWeight: fonte.peso.extra },
+  localFundo: { flex: 1, backgroundColor: cores.overlay, justifyContent: 'flex-end' },
+  localCaixa: { backgroundColor: cores.superficie, borderTopLeftRadius: raio.xl + 4, borderTopRightRadius: raio.xl + 4, padding: espaco.xxl, paddingBottom: 34, width: '100%', maxWidth: 760, alignSelf: 'center', ...sombras.forte },
+  localTitulo: { fontSize: fonte.tamanho.xl, fontWeight: fonte.peso.extra, color: cores.texto, marginBottom: espaco.xs },
+  localOpcao: { paddingVertical: espaco.lg - 2, paddingHorizontal: espaco.lg - 2, borderRadius: raio.md, borderWidth: 1, borderColor: cores.borda, backgroundColor: cores.superficieAlt, marginBottom: espaco.sm + 2 },
+  localOpcaoTxt: { fontSize: fonte.tamanho.base, fontWeight: fonte.peso.negrito, color: cores.texto },
+  buscaBox: { flexDirection: 'row', alignItems: 'center', gap: espaco.sm, backgroundColor: cores.superficie, borderRadius: raio.lg, paddingHorizontal: espaco.lg - 2, marginBottom: espaco.lg, borderWidth: 1, borderColor: cores.borda, ...sombras.suave },
+  buscaInput: { flex: 1, paddingVertical: espaco.md + 1, fontSize: fonte.tamanho.base, color: cores.texto },
+  // Cartões de loja e produto
+  lojaCard: { flexDirection: 'row', alignItems: 'center' },
+  lojaLogo: { width: 68, height: 68, borderRadius: raio.lg, marginRight: espaco.md + 2, backgroundColor: cores.superficieAlt, borderWidth: 1, borderColor: cores.borda },
+  lojaLogoVazio: { width: 68, height: 68, borderRadius: raio.lg, marginRight: espaco.md + 2, backgroundColor: cores.primariaClara, justifyContent: 'center', alignItems: 'center' },
+  lojaLogoLetra: { fontSize: fonte.tamanho.xxl, fontWeight: fonte.peso.extra, color: cores.primaria },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: espaco.xs + 2, marginTop: espaco.sm - 2 },
+  chip: { backgroundColor: cores.superficieAlt, color: cores.textoMedio, fontSize: fonte.tamanho.sm, fontWeight: fonte.peso.semi, paddingHorizontal: espaco.sm, paddingVertical: 3, borderRadius: raio.pill, overflow: 'hidden' },
+  produtoImg: { width: 84, height: 84, borderRadius: raio.md, marginRight: espaco.md, backgroundColor: cores.superficieAlt },
+  voltar: { flexDirection: 'row', alignSelf: 'flex-start', paddingVertical: espaco.sm, paddingHorizontal: espaco.md, borderRadius: raio.pill, backgroundColor: cores.superficie, borderWidth: 1, borderColor: cores.borda, marginBottom: espaco.md },
+  voltarTxt: { color: cores.primaria, fontWeight: fonte.peso.negrito },
+  link: { color: cores.primaria, fontWeight: fonte.peso.negrito, marginTop: espaco.sm },
 });
 
 
