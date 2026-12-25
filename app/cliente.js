@@ -1405,7 +1405,7 @@ export default function ClienteScreen() {
               ) : null}
 
               {!['aguardando_pagamento', 'cancelado'].includes(p.status) && (
-                <TouchableOpacity style={[s.btnGps, { backgroundColor: '#F57C00', marginTop: 8 }]} onPress={() => abrirChat(p)}>
+                <TouchableOpacity style={[s.btnPrincipal, { marginTop: 8 }]} onPress={() => abrirChat(p)}>
                   <Text style={s.txtBranco}>💬 Entrar em contato com a loja{naoLidas(p) > 0 ? `  •  ${naoLidas(p)} ${naoLidas(p) > 1 ? 'mensagens novas' : 'mensagem nova'}` : ''}</Text>
                 </TouchableOpacity>
               )}
