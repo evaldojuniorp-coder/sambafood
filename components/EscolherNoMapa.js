@@ -28,7 +28,7 @@ m.on('moveend',centro); centro();
 </script></body></html>`;
 }
 
-async function enderecoDoPonto(lat, lng) {
+export async function enderecoDoPonto(lat, lng) {
   try {
     const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=pt-BR`);
     const j = await r.json();

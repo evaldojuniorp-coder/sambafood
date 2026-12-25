@@ -13,7 +13,7 @@ import CartaoMercadoPago from '../components/CartaoMercadoPago';
 import MapaEntregador from '../components/MapaEntregador';
 import ContaLegal from '../components/ContaLegal';
 import CarrosselCupons from '../components/CarrosselCupons';
-import EscolherNoMapa from '../components/EscolherNoMapa';
+import EscolherNoMapa, { enderecoDoPonto } from '../components/EscolherNoMapa';
 import { EMAIL_SUPORTE } from '../lib/contato';
 import { CHAVE_LOJA_PENDENTE } from '../lib/links';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -166,6 +166,11 @@ export default function ClienteScreen() {
   const [mapaAberto, setMapaAberto] = useState(false);
   const [inicialMapa, setInicialMapa] = useState(null);
   const [usandoSalvo, setUsandoSalvo] = useState(false);
+  // Onde a pessoa quer receber (topo da tela inicial): filtra as lojas que entregam ali
+  const [localVer, setLocalVer] = useState(null); // { lat, lng, rotulo }
+  const [escolherLocal, setEscolherLocal] = useState(false);
+  const [mapaLocalAberto, setMapaLocalAberto] = useState(false);
+  const [buscandoLocal, setBuscandoLocal] = useState(false);
   const [metodoPagamento, setMetodoPagamento] = useState('pix_online'); // 'pix_online' | 'cartao_online' | 'entrega'
   const [codigoCupom, setCodigoCupom] = useState('');
   const [cupomAplicado, setCupomAplicado] = useState(null);
@@ -208,6 +213,7 @@ export default function ClienteScreen() {
     }
     setUserId(user.id);
     carregarEnderecoSalvo(user.id);
+    iniciarLocalVer(user.id);
 
     const { data: cfg } = await supabase.from('config_app').select('*').eq('id', 1).single();
     if (cfg) setConfigApp(cfg);
@@ -550,6 +556,57 @@ export default function ClienteScreen() {
       }
     } catch (e) { /* ok */ }
   }
+  // ===== Local para ver lojas (estilo "Entregar em" do iFood) =====
+  const CHAVE_LOCAL_VER = 'sambafood_local_ver';
+  async function definirLocalVer(p, comoEntrega = true) {
+    const local = { lat: p.lat, lng: p.lng, rotulo: p.rotulo || 'Local marcado no mapa' };
+    setLocalVer(local);
+    try { await AsyncStorage.setItem(CHAVE_LOCAL_VER, JSON.stringify(local)); } catch (e) { /* ok */ }
+    if (comoEntrega) {
+      // O pedido já sai para este ponto (dá para ajustar no carrinho)
+      setLatCliente(p.lat);
+      setLngCliente(p.lng);
+      if (p.rotulo) setEndereco(p.rotulo);
+      setUsandoSalvo(false);
+    }
+  }
+  async function iniciarLocalVer(uid) {
+    try {
+      const salvo = JSON.parse((await AsyncStorage.getItem(CHAVE_LOCAL_VER)) || 'null');
+      if (salvo?.lat) { setLocalVer(salvo); return; }
+      const end = JSON.parse((await AsyncStorage.getItem(chaveEndereco(uid))) || 'null');
+      if (end?.lat) { setLocalVer({ lat: end.lat, lng: end.lng, rotulo: end.endereco }); return; }
+    } catch (e) { /* ok */ }
+    usarLocalAtual(false);
+  }
+  async function usarLocalAtual(avisarErro = true) {
+    setEscolherLocal(false);
+    setBuscandoLocal(true);
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        if (avisarErro) avisar('Localização desligada', 'Ative a localização ou escolha o local no mapa.');
+        return;
+      }
+      const loc = await Location.getCurrentPositionAsync({});
+      const lat = loc.coords.latitude; const lng = loc.coords.longitude;
+      const rua = await enderecoDoPonto(lat, lng);
+      await definirLocalVer({ lat, lng, rotulo: rua || 'Minha localização atual' }, avisarErro || !latCliente);
+    } catch (e) {
+      if (avisarErro) avisar('Não achei sua localização', 'Tente de novo ou escolha o local no mapa.');
+    } finally { setBuscandoLocal(false); }
+  }
+  function confirmarMapaLocal(p) {
+    setMapaLocalAberto(false);
+    definirLocalVer({ lat: p.lat, lng: p.lng, rotulo: p.rua || '' });
+  }
+  // Loja entrega neste ponto? (sem coordenadas da loja, não dá para saber: mostra)
+  function entregaNoLocal(l) {
+    if (!localVer || l.latitude == null || l.longitude == null) return true;
+    const d = calcularDistanciaKm(l.latitude, l.longitude, localVer.lat, localVer.lng);
+    return d <= Number(l.raio_maximo_km || 10);
+  }
+
   async function salvarEndereco() {
     if (!userId || !endereco.trim() || !latCliente) return;
     try { await AsyncStorage.setItem(chaveEndereco(userId), JSON.stringify({ endereco: endereco.trim(), lat: latCliente, lng: lngCliente, em: Date.now() })); } catch (e) { /* ok */ }
@@ -815,14 +872,15 @@ export default function ClienteScreen() {
 
   // Setores da loja aberta, na ordem em que o dono cadastrou (Outros por último)
   // Categorias da tela inicial: só as que têm loja, as com mais lojas primeiro (Outros por último)
+  const lojasPerto = lojas.filter(entregaNoLocal);
   const contagemCat = {};
-  lojas.forEach((l) => { const c = categoriaLoja(l); contagemCat[c] = (contagemCat[c] || 0) + 1; });
+  lojasPerto.forEach((l) => { const c = categoriaLoja(l); contagemCat[c] = (contagemCat[c] || 0) + 1; });
   const categoriasHome = Object.keys(contagemCat).sort((a, b) => (a === 'Outros') - (b === 'Outros') || contagemCat[b] - contagemCat[a] || a.localeCompare(b, 'pt-BR'));
-  const temFavoritas = lojas.some((l) => favoritos.includes(l.id));
+  const temFavoritas = lojasPerto.some((l) => favoritos.includes(l.id));
   const catFiltro = categoriasHome.includes(categoriaAtiva) || (categoriaAtiva === 'Favoritos' && temFavoritas) ? categoriaAtiva : 'Todas';
-  const lojasFiltradas = catFiltro === 'Todas' ? lojas
-    : catFiltro === 'Favoritos' ? lojas.filter((l) => favoritos.includes(l.id))
-    : lojas.filter((l) => categoriaLoja(l) === catFiltro);
+  const lojasFiltradas = catFiltro === 'Todas' ? lojasPerto
+    : catFiltro === 'Favoritos' ? lojasPerto.filter((l) => favoritos.includes(l.id))
+    : lojasPerto.filter((l) => categoriaLoja(l) === catFiltro);
 
   // Produto com tamanhos e sem setor vai para "Pizzas"; Pizzas aparece primeiro, Outros por último
   const setorDoProduto = (prod) => {
@@ -888,6 +946,30 @@ export default function ClienteScreen() {
       >
         {aba === 'lojas' && !lojaSelecionada && (
           <>
+            <TouchableOpacity style={s.localTopo} onPress={() => setEscolherLocal(true)} accessibilityLabel="Escolher onde receber">
+              <Text style={s.localRotulo}>📍 Entregar em</Text>
+              <Text style={s.localTxt} numberOfLines={1}>
+                {buscandoLocal ? 'Procurando sua localização...' : (localVer ? localVer.rotulo : 'Escolha seu local')}
+              </Text>
+              <Text style={s.localSeta}>▾</Text>
+            </TouchableOpacity>
+            <Modal visible={escolherLocal} transparent animationType="fade" onRequestClose={() => setEscolherLocal(false)}>
+              <TouchableOpacity style={s.localFundo} activeOpacity={1} onPress={() => setEscolherLocal(false)}>
+                <View style={s.localCaixa}>
+                  <Text style={s.localTitulo}>Onde você quer receber?</Text>
+                  <Text style={[s.txt, { marginBottom: 12 }]}>Mostramos só as lojas que entregam nesse local.</Text>
+                  <TouchableOpacity style={s.localOpcao} onPress={() => usarLocalAtual(true)}>
+                    <Text style={s.localOpcaoTxt}>📍 Usar minha localização atual</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={s.localOpcao} onPress={() => { setEscolherLocal(false); setMapaLocalAberto(true); }}>
+                    <Text style={s.localOpcaoTxt}>🗺️ Escolher no mapa</Text>
+                    <Text style={[s.txt, { marginTop: 2 }]}>Pedindo para outra pessoa ou outro endereço</Text>
+                  </TouchableOpacity>
+                </View>
+              </TouchableOpacity>
+            </Modal>
+            <EscolherNoMapa visivel={mapaLocalAberto} inicial={localVer} onFechar={() => setMapaLocalAberto(false)} onConfirmar={confirmarMapaLocal} />
+
             <View style={s.buscaBox}>
               <Text style={{ fontSize: 18 }}>🔍</Text>
               <TextInput
@@ -904,11 +986,11 @@ export default function ClienteScreen() {
 
             {resultado && (
               <>
-                {resultado.lojas.length === 0 && resultado.produtos.length === 0 && (
+                {resultado.lojas.filter(entregaNoLocal).length === 0 && resultado.produtos.length === 0 && (
                   <Text style={s.aviso}>Nada encontrado para "{busca.trim()}".</Text>
                 )}
-                {resultado.lojas.length > 0 && <Text style={s.secao}>Lojas ({resultado.lojas.length})</Text>}
-                {resultado.lojas.map((l) => (
+                {resultado.lojas.filter(entregaNoLocal).length > 0 && <Text style={s.secao}>Lojas ({resultado.lojas.filter(entregaNoLocal).length})</Text>}
+                {resultado.lojas.filter(entregaNoLocal).map((l) => (
                   <TouchableOpacity key={l.id} style={s.card} onPress={() => abrirLojaPorId(l.id)}>
                     <View style={s.rowBetween}>
                       <Text style={s.titulo}>{l.nome}</Text>
@@ -955,6 +1037,11 @@ export default function ClienteScreen() {
             )}
             {!resultado && <Text style={s.secao}>{catFiltro === 'Todas' ? 'Lojas' : `${catFiltro === 'Favoritos' ? '❤️' : iconeCategoria(catFiltro)} ${catFiltro} (${lojasFiltradas.length})`}</Text>}
             {!resultado && lojas.length === 0 && <Text style={[s.aviso, { marginTop: 10 }]}>Nenhuma loja disponível agora.</Text>}
+            {!resultado && lojas.length > 0 && lojasPerto.length === 0 && (
+              <TouchableOpacity onPress={() => setEscolherLocal(true)}>
+                <Text style={[s.aviso, { marginTop: 10 }]}>Ainda não temos lojas que entregam nesse local. Toque para escolher outro endereço.</Text>
+              </TouchableOpacity>
+            )}
             {!resultado && lojasFiltradas.map((l) => (
               <TouchableOpacity key={l.id} style={[s.card, { flexDirection: 'row', alignItems: 'center' }, !l.aberta && { opacity: 0.6 }]} onPress={() => abrirLoja(l)}>
                 {l.logo_url
@@ -1551,6 +1638,15 @@ const s = StyleSheet.create({
   catIcone: { width: 60, height: 60, borderRadius: 30, backgroundColor: '#FFF', borderWidth: 2, borderColor: '#EEE', justifyContent: 'center', alignItems: 'center', elevation: 1 },
   catIconeAtivo: { borderColor: '#EA1D2C', backgroundColor: '#FFE5E7' },
   catTxt: { fontSize: 12, color: '#444', fontWeight: 'bold', marginTop: 4, textAlign: 'center' },
+  localTopo: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10, paddingVertical: 4 },
+  localRotulo: { fontSize: 13, color: '#777' },
+  localTxt: { flexShrink: 1, fontSize: 14, color: '#222', fontWeight: '700' },
+  localSeta: { fontSize: 13, color: '#EA1D2C' },
+  localFundo: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'flex-end' },
+  localCaixa: { backgroundColor: '#FFF', borderTopLeftRadius: 18, borderTopRightRadius: 18, padding: 20, paddingBottom: 34 },
+  localTitulo: { fontSize: 18, fontWeight: '800', color: '#1A1A1A', marginBottom: 4 },
+  localOpcao: { paddingVertical: 14, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: '#EEE', marginBottom: 10 },
+  localOpcaoTxt: { fontSize: 15, fontWeight: '700', color: '#222' },
   buscaBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FFF', borderRadius: 14, paddingHorizontal: 14, marginBottom: 16, elevation: 2, borderWidth: 1, borderColor: '#EEE', shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } },
   buscaInput: { flex: 1, paddingVertical: 12, fontSize: 15 },
 });
