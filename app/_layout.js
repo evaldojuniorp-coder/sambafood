@@ -15,7 +15,8 @@ export default function RootLayout() {
 
   return (
     <>
-      <StatusBar style="dark" />
+      {/* SDK 54: Android sempre edge-to-edge; ícones claros sobre o cabeçalho vermelho, escuros na tela de login */}
+      <StatusBar style={caminho === '/' || caminho === '' ? 'dark' : 'light'} />
       <Stack
         screenOptions={{
           headerStyle: { backgroundColor: '#EA1D2C' },
