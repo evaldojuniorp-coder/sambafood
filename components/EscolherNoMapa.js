@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, Modal, Platform, StyleSheet, ActivityIndicator } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -45,10 +45,13 @@ export default function EscolherNoMapa({ visivel, inicial, onFechar, onConfirmar
   const [rua, setRua] = useState('');
   const [buscando, setBuscando] = useState(false);
   const timer = useRef(null);
-  const ini = inicial?.lat ? { lat: inicial.lat, lng: inicial.lng, zoom: 17 } : { ...PADRAO, zoom: 14 };
-  const pagina = useRef(html(ini));
+  // Monta o mapa sempre que abre, centrado no ponto inicial (localização atual ou último ponto marcado).
+  const pagina = useMemo(() => {
+    const ini = inicial?.lat ? { lat: inicial.lat, lng: inicial.lng, zoom: 17 } : { ...PADRAO, zoom: 14 };
+    return { current: html(ini) };
+  }, [visivel, inicial?.lat, inicial?.lng]);
 
-  useEffect(() => { if (visivel) { pagina.current = html(ini); setRua(''); ponto.current = null; } }, [visivel]);
+  useEffect(() => { if (visivel) { setRua(''); ponto.current = null; } }, [visivel]);
 
   function recebeu(texto) {
     try {

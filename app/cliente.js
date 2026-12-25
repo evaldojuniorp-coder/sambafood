@@ -164,6 +164,7 @@ export default function ClienteScreen() {
   const [latCliente, setLatCliente] = useState(null);
   const [lngCliente, setLngCliente] = useState(null);
   const [mapaAberto, setMapaAberto] = useState(false);
+  const [inicialMapa, setInicialMapa] = useState(null);
   const [usandoSalvo, setUsandoSalvo] = useState(false);
   const [metodoPagamento, setMetodoPagamento] = useState('pix_online'); // 'pix_online' | 'cartao_online' | 'entrega'
   const [codigoCupom, setCodigoCupom] = useState('');
@@ -561,14 +562,21 @@ export default function ClienteScreen() {
     setMapaAberto(false);
   }
 
-  async function capturarGpsCliente() {
-    const { status } = await Location.requestForegroundPermissionsAsync();
-    if (status !== 'granted') return avisar('Permissão negada', 'Ative o GPS para entrega.');
-    const loc = await Location.getCurrentPositionAsync({});
-    setLatCliente(loc.coords.latitude);
-    setLngCliente(loc.coords.longitude);
-    setUsandoSalvo(false);
-    avisar('Localização exata marcada!', 'O entregador verá este ponto no mapa.');
+  // Abre o mapa já na localização atual da pessoa; ela arrasta até o ponto certo e confirma.
+  async function abrirMapa() {
+    if (latCliente) {
+      setInicialMapa({ lat: latCliente, lng: lngCliente });
+      return setMapaAberto(true);
+    }
+    setInicialMapa(null);
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status === 'granted') {
+        const loc = await Location.getCurrentPositionAsync({});
+        setInicialMapa({ lat: loc.coords.latitude, lng: loc.coords.longitude });
+      }
+    } catch (e) { /* sem GPS: abre no padrão */ }
+    setMapaAberto(true);
   }
 
   async function aplicarCupom() {
@@ -637,7 +645,7 @@ export default function ClienteScreen() {
       return avisar('Falta o endereço', 'Digite o endereço de entrega (rua, número e bairro).');
     }
     if (!retirada && !latCliente) {
-      return avisar('Falta marcar a localização', 'Toque em "Marcar Minha Localização GPS" para o entregador achar você.');
+      return avisar('Falta marcar a localização', 'Toque em "Marcar minha localização no mapa" para o entregador achar você.');
     }
     if (cupomAplicado) {
       const subAtual = carrinho.reduce((acc, i) => acc + Number(i.preco) * i.qtd, 0);
@@ -1104,14 +1112,11 @@ export default function ClienteScreen() {
                       onChangeText={setEndereco}
                     />
                     {usandoSalvo && <Text style={[s.txt, { color: '#2E7D32', fontWeight: 'bold' }]}>📌 Usando seu último endereço. Mudou? É só editar ou marcar de novo.</Text>}
-                    <Text style={[s.txt, { marginTop: 10 }]}>Marque onde vai receber: use sua localização atual ou escolha o local no mapa.</Text>
-                    <TouchableOpacity style={[s.btnGps, latCliente && !usandoSalvo && { backgroundColor: '#2E7D32' }]} onPress={capturarGpsCliente}>
-                      <Text style={s.txtBranco}>{latCliente && !usandoSalvo ? '✅ Local de entrega marcado' : '📍 Usar minha localização atual'}</Text>
+                    <TouchableOpacity style={[s.btnGps, { marginTop: 10 }, latCliente && !usandoSalvo && { backgroundColor: '#2E7D32' }]} onPress={abrirMapa}>
+                      <Text style={s.txtBranco}>{latCliente && !usandoSalvo ? '✅ Local marcado, toque para ajustar' : '📍 Marcar minha localização no mapa'}</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity style={s.btnMapa} onPress={() => setMapaAberto(true)}>
-                      <Text style={{ color: '#1E88E5', fontWeight: 'bold' }}>🗺️ Escolher no mapa (estou fora de casa)</Text>
-                    </TouchableOpacity>
-                    <EscolherNoMapa visivel={mapaAberto} inicial={latCliente ? { lat: latCliente, lng: lngCliente } : null} onFechar={() => setMapaAberto(false)} onConfirmar={confirmarMapa} />
+                    <Text style={[s.txt, { marginTop: 6, textAlign: 'center' }]}>Se você não estiver em casa, arraste o mapa e marque o local de entrega.</Text>
+                    <EscolherNoMapa visivel={mapaAberto} inicial={inicialMapa} onFechar={() => setMapaAberto(false)} onConfirmar={confirmarMapa} />
                   </>
                 )}
 
