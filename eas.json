@@ -9,13 +9,15 @@
       "android": {
         "buildType": "apk",
         "image": "latest"
-      }
+      },
+      "channel": "preview"
     },
     "production": {
       "android": {
         "buildType": "app-bundle",
         "image": "latest"
-      }
+      },
+      "channel": "production"
     }
   },
   "submit": {

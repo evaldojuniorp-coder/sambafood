@@ -90,6 +90,14 @@
     },
     "experiments": {
       "baseUrl": "/sambafood/app"
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/2d3944e1-22ed-4841-a6bd-832fde3d0685",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
     }
   }
 }
