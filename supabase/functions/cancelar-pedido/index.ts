@@ -22,15 +22,22 @@ Deno.serve(async (req) => {
     if (!user) return json({ erro: 'Entre na sua conta de novo.' }, 401);
 
     const { pedidoId, motivo } = await req.json();
-    const { data: p } = await admin
+    if (!pedidoId) return json({ erro: 'Pedido não informado.' }, 400);
+    // Busca o pedido sem "join" com lojas (o join falhava e o app mostrava "Pedido não encontrado").
+    const { data: p, error: erroPedido } = await admin
       .from('pedidos')
-      .select('id, cliente_id, loja_id, status, pago_online, mp_pagamento_id, lojas(dono_id)')
-      .eq('id', pedidoId).single();
+      .select('*')
+      .eq('id', pedidoId).maybeSingle();
+    if (erroPedido) {
+      console.error('cancelar-pedido: erro ao buscar pedido', pedidoId, erroPedido);
+      return json({ erro: 'Não deu para abrir o pedido agora (' + erroPedido.message + ').' }, 500);
+    }
     if (!p) return json({ erro: 'Pedido não encontrado' }, 404);
+    const { data: loja } = await admin.from('lojas').select('dono_id').eq('id', p.loja_id).maybeSingle();
 
-    const { data: perfil } = await admin.from('perfis').select('tipo').eq('id', user.id).single();
+    const { data: perfil } = await admin.from('perfis').select('tipo').eq('id', user.id).maybeSingle();
     const ehAdmin = perfil?.tipo === 'admin';
-    const ehLoja = (p as any).lojas?.dono_id === user.id;
+    const ehLoja = !!loja && loja.dono_id === user.id;
     const ehCliente = p.cliente_id === user.id;
 
     let quem = '';
