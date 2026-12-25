@@ -43,6 +43,8 @@
     <a id="abrirApp" class="btn cinza" href="#">Abrir no app SambaFood</a>
     <p style="font-size:14px">Não tem o app? Sem problema: use tudo por aqui mesmo. Deixe esta tela aberta durante a entrega.</p>
 
+    <div class="card" id="cardPag" style="display:none"></div>
+
     <div class="card">
       <p id="status">Toque abaixo para começar a entrega.</p>
       <button id="btnGps" class="btn verde">Iniciar entrega ao vivo</button>
@@ -214,6 +216,22 @@
   };
   rpc('entregador_destino', { p_token: token }).then(function (lista) {
     var d = lista && lista[0]; if (!d) return;
+    if (d.metodo_pagamento) {
+      var cp = document.getElementById('cardPag'), tot = Number(d.total_cliente || 0), txt;
+      if (d.metodo_pagamento !== 'entrega') { cp.style.background = '#E8F5E9'; cp.innerHTML = '<b style="color:#2E7D32">✅ Já pago no app. Não cobrar nada.</b>'; }
+      else {
+        var f = d.pag_entrega_forma, b = d.pag_entrega_bandeira || '';
+        if (f === 'dinheiro') txt = d.troco_para ? 'Dinheiro: troco para R$ ' + Number(d.troco_para).toFixed(2) + ' (levar R$ ' + (Number(d.troco_para) - tot).toFixed(2) + ')' : 'Dinheiro: sem troco';
+        else if (f === 'pix') txt = 'Pix';
+        else if (f === 'credito') txt = 'Cartão de crédito ' + b + ' (levar a maquininha)';
+        else if (f === 'debito') txt = 'Cartão de débito ' + b + ' (levar a maquininha)';
+        else if (f === 'vale') txt = 'Vale-refeição ' + b + ' (levar a maquininha)';
+        else txt = 'Forma não informada';
+        cp.style.background = '#FFF8E1';
+        cp.innerHTML = '<b style="font-size:18px">💰 Cobrar R$ ' + tot.toFixed(2) + '</b><p style="margin:4px 0 0">' + txt + '</p>';
+      }
+      cp.style.display = 'block';
+    }
     document.getElementById('cardRota').style.display = 'block';
     if (d.endereco_entrega) document.getElementById('endereco').textContent = '🏠 ' + d.endereco_entrega;
     var alvo = d.cliente_lat != null ? d.cliente_lat + ',' + d.cliente_lng : encodeURIComponent(d.endereco_entrega || '');
