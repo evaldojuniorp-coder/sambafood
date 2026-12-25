@@ -60,24 +60,24 @@ Deno.serve(async (req) => {
     if (p.pago_online) {
       const { data: mp } = await admin.from('lojas_mp').select('access_token').eq('loja_id', p.loja_id).single();
       if (!mp?.access_token) return json({ erro: 'Não deu para devolver o pagamento: a loja está sem Mercado Pago conectado. Fale com o suporte.' }, 400);
-      const auth = { Authorization: `Bearer ${mp.access_token}` };
+      const auth = { Authorization: 'Bearer ' + mp.access_token };
 
       let pagamentoId = p.mp_pagamento_id;
       if (!pagamentoId) {
-        const busca = await fetch(`https://api.mercadopago.com/v1/payments/search?external_reference=${p.id}&status=approved`, { headers: auth });
+        const busca = await fetch('https://api.mercadopago.com/v1/payments/search?external_reference=' + p.id + '&status=approved', { headers: auth });
         const b = await busca.json();
         pagamentoId = b?.results?.[0]?.id ? String(b.results[0].id) : null;
       }
       if (!pagamentoId) return json({ erro: 'Não achei o pagamento deste pedido no Mercado Pago. Fale com o suporte.' }, 400);
 
-      const r = await fetch(`https://api.mercadopago.com/v1/payments/${pagamentoId}/refunds`, {
+      const r = await fetch('https://api.mercadopago.com/v1/payments/' + pagamentoId + '/refunds', {
         method: 'POST',
-        headers: { ...auth, 'Content-Type': 'application/json', 'X-Idempotency-Key': `estorno-${pagamentoId}` },
+        headers: { ...auth, 'Content-Type': 'application/json', 'X-Idempotency-Key': 'estorno-' + pagamentoId },
         body: '{}',
       });
       if (!r.ok) {
         // Já estornado antes? Então segue.
-        const pg = await (await fetch(`https://api.mercadopago.com/v1/payments/${pagamentoId}`, { headers: auth })).json();
+        const pg = await (await fetch('https://api.mercadopago.com/v1/payments/' + pagamentoId, { headers: auth })).json();
         if (pg?.status !== 'refunded') {
           return json({ erro: 'O Mercado Pago não deixou devolver o pagamento agora. Tente de novo em alguns minutos ou fale com o suporte.' }, 400);
         }
