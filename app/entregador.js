@@ -17,9 +17,9 @@ export default function EntregadorScreen() {
   const [destino, setDestino] = useState(null);
   const [posWeb, setPosWeb] = useState(null);
 
-  // Navegador: busca o destino para desenhar a rota na própria página
+  // Busca o destino para desenhar a rota na tela (app e navegador)
   useEffect(() => {
-    if (Platform.OS !== 'web' || !token) return;
+    if (!token) return;
     supabase.rpc('entregador_destino', { p_token: String(token) }).then(({ data }) => { if (data && data[0]) setDestino(data[0]); });
   }, [token]);
 
@@ -33,6 +33,17 @@ export default function EntregadorScreen() {
     document.addEventListener('visibilitychange', voltar);
     return () => { document.removeEventListener('visibilitychange', voltar); if (trava) trava.release().catch(() => {}); };
   }, [ativo]);
+
+  // App: posição na tela para a navegação curva a curva (o envio ao cliente segue pelo GPS em segundo plano)
+  useEffect(() => {
+    if (Platform.OS === 'web' || !ativo || entregue) return undefined;
+    let sub;
+    let vivo = true;
+    Location.watchPositionAsync({ accuracy: Location.Accuracy.BestForNavigation, timeInterval: 2000, distanceInterval: 5 },
+      (loc) => setPosWeb({ lat: loc.coords.latitude, lng: loc.coords.longitude }))
+      .then((s2) => { if (vivo) sub = s2; else s2.remove(); }).catch(() => {});
+    return () => { vivo = false; if (sub) sub.remove(); };
+  }, [ativo, entregue]);
 
   // Se o app reabrir com a entrega já transmitindo, mostra como ativa
   useEffect(() => { gpsSegundoPlanoAtivo().then((on) => { if (on) { setAtivo(true); setSegundoPlano(true); } }); }, []);

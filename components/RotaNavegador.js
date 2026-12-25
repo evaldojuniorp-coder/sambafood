@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, Linking, Platform, StyleSheet } from 'react-native';
+import { WebView } from 'react-native-webview';
+import * as Speech from 'expo-speech';
 
-// Página do motoboy no navegador: mapa com a rota até o cliente e a moto andando.
+// Navegação do motoboy (app e navegador): mapa com a rota até o cliente e a moto andando.
 // Leaflet + OpenStreetMap; rota pelo servidor público do OSRM (recalcula quando ele se afasta).
 // O GPS vem da própria página (entregador.js) e chega aqui pela prop "pos".
 
@@ -31,8 +33,8 @@ function htmlMapa(d) {
  mapa.on('dragstart',function(){seguir=false;document.getElementById('seg').style.display='block';});
  function distM(a,b){var R=6371000,t=Math.PI/180,x=(b[1]-a[1])*t*Math.cos((a[0]+b[0])/2*t),y=(b[0]-a[0])*t;return Math.sqrt(x*x+y*y)*R;}
  var passos=[],ip=1,falou={},voz=false;
- function falar(s){if(!voz||!window.speechSynthesis)return;try{speechSynthesis.cancel();var u=new SpeechSynthesisUtterance(s);u.lang='pt-BR';u.rate=1;speechSynthesis.speak(u);}catch(e){}}
- window.ligarVoz=function(){voz=!voz;document.getElementById('voz').textContent=voz?'🔊 Voz ligada':'🔇 Ligar voz';if(voz)falar('Navegação por voz ligada');else if(window.speechSynthesis)speechSynthesis.cancel();};
+ function falar(s){if(!voz)return;if(window.ReactNativeWebView){window.ReactNativeWebView.postMessage(JSON.stringify({tipo:'falar',texto:s}));return;}if(!window.speechSynthesis)return;try{speechSynthesis.cancel();var u=new SpeechSynthesisUtterance(s);u.lang='pt-BR';u.rate=1;speechSynthesis.speak(u);}catch(e){}}
+ window.ligarVoz=function(){voz=!voz;document.getElementById('voz').textContent=voz?'🔊 Voz ligada':'🔇 Ligar voz';if(voz)falar('Navegação por voz ligada');else if(window.ReactNativeWebView)window.ReactNativeWebView.postMessage(JSON.stringify({tipo:'calar'}));else if(window.speechSynthesis)speechSynthesis.cancel();};
  function frase(s){var m=s.maneuver||{},mod=m.modifier||'',ty=m.type||'',rua=s.name?' na '+s.name:'';
   if(ty==='arrive')return 'Você chegou ao destino';
   if(ty==='roundabout'||ty==='rotary')return 'Na rotatória, pegue a '+(m.exit||1)+'ª saída'+rua;
@@ -62,18 +64,20 @@ function htmlMapa(d) {
    i.textContent='🏠 Faltam '+(r.distance/1000).toFixed(1).replace('.',',')+' km • cerca de '+Math.max(1,Math.round(r.duration/60))+' min';
   }).catch(function(){});
  }
- window.addEventListener('message',function(e){
-  var p=e.data; if(!p||p.tipo!=='pos') return;
+ window.receberPos=function(p){
+  if(!p||p.tipo!=='pos') return;
   if(!moto) moto=L.marker([p.lat,p.lng],{icon:icone('🛵'),zIndexOffset:1000}).addTo(mapa); else moto.setLatLng([p.lat,p.lng]);
   if(seguir) mapa.setView([p.lat,p.lng],Math.max(mapa.getZoom(),16));
   rota(p.lat,p.lng); guiar(p.lat,p.lng);
- });
+ };
+ window.addEventListener('message',function(e){ window.receberPos(e.data); });
  if(!D.cliente){var i=document.getElementById('info');i.style.display='block';i.textContent='Sem o ponto do GPS do cliente. Use o Google Maps com o endereço.';}
 </script></body></html>`;
 }
 
 export default function RotaNavegador({ destino, pos }) {
   const frame = useRef(null);
+  const web = useRef(null);
   const [html, setHtml] = useState(null);
 
   useEffect(() => {
@@ -85,31 +89,63 @@ export default function RotaNavegador({ destino, pos }) {
     }));
   }, [destino]);
 
-  useEffect(() => {
-    if (pos && frame.current?.contentWindow) frame.current.contentWindow.postMessage({ tipo: 'pos', lat: pos.lat, lng: pos.lng }, '*');
-  }, [pos]);
+  function mandarPos(p) {
+    if (!p) return;
+    const msg = { tipo: 'pos', lat: p.lat, lng: p.lng };
+    if (Platform.OS === 'web') frame.current?.contentWindow?.postMessage(msg, '*');
+    else web.current?.injectJavaScript(`window.receberPos&&window.receberPos(${JSON.stringify(msg)});true;`);
+  }
 
-  if (Platform.OS !== 'web' || !destino) return null;
+  useEffect(() => { mandarPos(pos); }, [pos]);
+
+  // App: a voz vem do próprio celular (expo-speech)
+  useEffect(() => () => { if (Platform.OS !== 'web') Speech.stop(); }, []);
+  function doMapa(e) {
+    try {
+      const m = JSON.parse(e.nativeEvent.data);
+      if (m.tipo === 'falar') { Speech.stop(); Speech.speak(m.texto, { language: 'pt-BR' }); }
+      if (m.tipo === 'calar') Speech.stop();
+    } catch (er) { /* ignora */ }
+  }
+
+  if (!destino) return null;
 
   const alvo = destino.cliente_lat ? `${destino.cliente_lat},${destino.cliente_lng}` : encodeURIComponent(destino.endereco_entrega || '');
   return (
     <View style={st.caixa}>
       {destino.endereco_entrega ? <Text style={st.end}>🏠 {destino.endereco_entrega}</Text> : null}
-      {html ? React.createElement('iframe', {
-        ref: frame, srcDoc: html, title: 'Rota da entrega',
-        onLoad: () => { if (pos) frame.current?.contentWindow?.postMessage({ tipo: 'pos', lat: pos.lat, lng: pos.lng }, '*'); },
-        style: { width: '100%', height: 380, border: 0, borderRadius: 10 },
-      }) : null}
+      {html ? (Platform.OS === 'web'
+        ? React.createElement('iframe', {
+          ref: frame, srcDoc: html, title: 'Rota da entrega',
+          onLoad: () => mandarPos(pos),
+          style: { width: '100%', height: 380, border: 0, borderRadius: 10 },
+        })
+        : (
+          <View style={st.mapaApp}>
+            <WebView
+              ref={web}
+              originWhitelist={['*']}
+              source={{ html, baseUrl: 'https://sambafood.app/' }}
+              onMessage={doMapa}
+              onLoadEnd={() => mandarPos(pos)}
+              nestedScrollEnabled
+              style={{ flex: 1 }}
+            />
+          </View>
+        )) : null}
       <TouchableOpacity style={st.btn} onPress={() => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${alvo}&travelmode=driving`)}>
-        <Text style={st.btnTxt}>🗺️ Abrir no Google Maps (com voz)</Text>
+        <Text style={st.btnTxt}>🗺️ Abrir no Google Maps (opcional)</Text>
       </TouchableOpacity>
-      <Text style={st.dica}>Fique nesta página para o cliente ver você ao vivo. Se abrir o Google Maps, a localização pausa até você voltar.</Text>
+      <Text style={st.dica}>{Platform.OS === 'web'
+        ? 'Toque em "Ligar voz" no mapa para ouvir as instruções. Fique nesta página para o cliente ver você ao vivo; se abrir o Google Maps, a localização pausa até você voltar.'
+        : 'Toque em "Ligar voz" no mapa para ouvir as instruções. Se preferir, use o Google Maps: sua localização continua indo para o cliente.'}</Text>
     </View>
   );
 }
 
 const st = StyleSheet.create({
   caixa: { alignSelf: 'stretch', marginBottom: 20 },
+  mapaApp: { height: 380, borderRadius: 10, overflow: 'hidden' },
   end: { fontSize: 15, color: '#222', marginBottom: 8, fontWeight: '600' },
   btn: { marginTop: 10, backgroundColor: '#FFF', borderWidth: 1, borderColor: '#1E88E5', paddingVertical: 12, borderRadius: 12, alignItems: 'center' },
   btnTxt: { color: '#1E88E5', fontWeight: 'bold', fontSize: 15 },
