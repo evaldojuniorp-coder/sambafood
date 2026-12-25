@@ -17,7 +17,7 @@ import PlanoLoja from '../components/PlanoLoja';
 import ExtratoLoja from '../components/ExtratoLoja';
 import ContaLegal from '../components/ContaLegal';
 import GruposOpcoes from '../components/GruposOpcoes';
-import { abrirWhatsApp, EMAIL_SUPORTE } from '../lib/contato';
+import { EMAIL_SUPORTE } from '../lib/contato';
 import { COLUNAS_LOJA, LINK_ENTREGADOR, textoAdicionais, SETORES_SUGERIDOS, CATEGORIAS_LOJA, MAX_CATEGORIAS, iconeCategoria } from '../lib/lojas';
 import { linkDaLoja } from '../lib/links';
 
@@ -485,11 +485,6 @@ export default function LojistaScreen() {
                 <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#F57C00' }]} onPress={() => setChatPedido(p)}>
                   <Text style={s.txtBranco}>💬 Mensagem ao cliente</Text>
                 </TouchableOpacity>
-                {p.perfis?.telefone ? (
-                  <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#25D366' }]} onPress={() => abrirWhatsApp(p.perfis.telefone, `Olá, ${p.perfis?.nome || ''}! Aqui é da ${loja.nome}, sobre o seu pedido #${p.id.slice(0, 6).toUpperCase()} no SambaFood.`)}>
-                    <Text style={s.txtBranco}>WhatsApp do cliente</Text>
-                  </TouchableOpacity>
-                ) : null}
               </View>
               {p.tipo_entrega === 'retirada'
                 ? <Text style={[s.txt, { fontWeight: 'bold', color: '#1E88E5' }]}>🏃 CLIENTE VEM BUSCAR NA LOJA</Text>

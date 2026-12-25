@@ -292,7 +292,7 @@ export default function ClienteScreen() {
     const { data, error } = await supabase.rpc('atualizar_meu_telefone', { p_telefone: novoTelefone.trim() });
     setSalvandoTel(false);
     if (error || !data) return avisar('Não foi possível salvar', error?.message || 'Tente de novo em alguns instantes.');
-    avisar('WhatsApp atualizado!', 'As lojas já veem o seu número novo.');
+    avisar('WhatsApp atualizado!', 'Número atualizado.');
     carregarPerfil(userId);
   }
 
@@ -1275,7 +1275,7 @@ export default function ClienteScreen() {
           <>
             <View style={s.card}>
               <Text style={s.titulo}>👤 {perfil?.nome || 'Minha conta'}</Text>
-              <Text style={s.txt}>Seu WhatsApp aparece para a loja do seu pedido, para ela falar com você se precisar.</Text>
+              <Text style={s.txt}>Seu número fica com o SambaFood e só vai para o motoboy da sua entrega, se ele precisar te achar. A loja fala com você pelo chat do app.</Text>
               <TextInput style={[s.input, { marginTop: 10 }]} placeholder="WhatsApp com DDD (ex.: 21 99999-9999)" keyboardType="phone-pad" value={novoTelefone} onChangeText={setNovoTelefone} />
               <TouchableOpacity style={[s.btnPrincipal, salvandoTel && { opacity: 0.6 }]} onPress={salvarTelefone} disabled={salvandoTel}>
                 <Text style={s.txtBranco}>Salvar WhatsApp</Text>
