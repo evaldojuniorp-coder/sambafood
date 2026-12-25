@@ -7,6 +7,7 @@ import { avisar, confirmar } from '../lib/avisar';
 import ChatPedido from '../components/ChatPedido';
 import RotaNavegador from '../components/RotaNavegador';
 import { iniciarGpsSegundoPlano, pararGpsSegundoPlano, gpsSegundoPlanoAtivo } from '../lib/gpsEntrega';
+import { textoPagEntrega } from '../lib/lojas';
 
 export default function EntregadorScreen() {
   const { token } = useLocalSearchParams();
@@ -117,6 +118,18 @@ export default function EntregadorScreen() {
       </Text>
       {Platform.OS === 'web' && !entregue ? (
         <Text style={s.avisoWeb}>📱 Na versão web, a localização só é atualizada com esta página aberta e a tela ligada. Mantenha o celular desbloqueado durante a entrega.</Text>
+      ) : null}
+      {!entregue && destino?.metodo_pagamento ? (
+        <View style={{ alignSelf: 'stretch', backgroundColor: destino.metodo_pagamento === 'entrega' ? '#FFF8E1' : '#E8F5E9', borderRadius: 10, padding: 12, marginBottom: 16 }}>
+          {destino.metodo_pagamento === 'entrega' ? (
+            <>
+              <Text style={{ fontWeight: 'bold', fontSize: 18, color: '#222' }}>💰 Cobrar R$ {Number(destino.total_cliente).toFixed(2)}</Text>
+              <Text style={{ fontSize: 16, color: '#5D4037', marginTop: 4 }}>{textoPagEntrega(destino)}</Text>
+            </>
+          ) : (
+            <Text style={{ fontWeight: 'bold', fontSize: 16, color: '#2E7D32' }}>✅ Já pago no app. Não cobrar nada.</Text>
+          )}
+        </View>
       ) : null}
       {!entregue ? <RotaNavegador destino={destino} pos={posWeb} /> : null}
       <TouchableOpacity

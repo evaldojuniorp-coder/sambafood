@@ -19,7 +19,7 @@ import { EMAIL_SUPORTE } from '../lib/contato';
 import { CHAVE_LOJA_PENDENTE } from '../lib/links';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { COLUNAS_LOJA, definirCobranca, lojaVisivel, textoAdicionais, setorProduto, categoriaLoja, categoriasDaLoja, iconeCategoria, fazEntrega, soRetirada } from '../lib/lojas';
+import { COLUNAS_LOJA, definirCobranca, lojaVisivel, textoAdicionais, setorProduto, categoriaLoja, categoriasDaLoja, iconeCategoria, fazEntrega, soRetirada, FORMAS_ENTREGA, formasDaLoja, textoPagEntrega } from '../lib/lojas';
 import { mapaGrupos, calcularOpcoes, precoAPartirDe, temOpcoes, tamanhoEscolhido, maxDoGrupo, precoOpcao, fracao } from '../lib/opcoes';
 import { registrarAvisosCliente, desligarAvisosCliente } from '../lib/notificacoes';
 import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido, comAbertaAgora, tempoEstimado } from '../lib/calculos';
@@ -173,6 +173,10 @@ export default function ClienteScreen() {
   const [mapaLocalAberto, setMapaLocalAberto] = useState(false);
   const [buscandoLocal, setBuscandoLocal] = useState(false);
   const [metodoPagamento, setMetodoPagamento] = useState('pix_online'); // 'pix_online' | 'cartao_online' | 'entrega'
+  const [pagEntrega, setPagEntrega] = useState(null); // 'dinheiro' | 'pix' | 'credito' | 'debito' | 'vale'
+  const [bandeiraEntrega, setBandeiraEntrega] = useState(null);
+  const [semTroco, setSemTroco] = useState(false);
+  const [trocoPara, setTrocoPara] = useState('');
   const [codigoCupom, setCodigoCupom] = useState('');
   const [cupomAplicado, setCupomAplicado] = useState(null);
 
@@ -405,6 +409,7 @@ export default function ClienteScreen() {
     setCupomAplicado(null);
     setSetorAtivo('Todos');
     setMetodoPagamento(loja.mp_conectado ? 'pix_online' : 'entrega');
+    setPagEntrega(null); setBandeiraEntrega(null); setSemTroco(false); setTrocoPara('');
     setTipoEntrega(soRetirada(loja) ? 'retirada' : 'entrega');
     setAvaliacoes([]); setVerTodasAval(false);
     supabase.rpc('avaliacoes_loja', { p_loja: loja.id }).then(({ data: av }) => { if (av) setAvaliacoes(av); });
@@ -732,6 +737,18 @@ export default function ClienteScreen() {
       taxaConvenienciaCartao: configApp.taxa_conveniencia_cartao,
     });
 
+    let trocoNum = null;
+    if (metodoPagamento === 'entrega') {
+      if (!pagEntrega) return avisar('Como vai pagar?', `Escolha se vai pagar ${retirada ? 'na retirada' : 'na entrega'} com dinheiro, Pix, cartão ou vale.`);
+      if (['credito', 'debito', 'vale'].includes(pagEntrega) && !bandeiraEntrega) return avisar('Falta a bandeira', pagEntrega === 'vale' ? 'Escolha qual vale-refeição você vai usar.' : 'Escolha a bandeira do seu cartão.');
+      if (pagEntrega === 'dinheiro' && !semTroco) {
+        trocoNum = parseFloat(String(trocoPara).replace(',', '.'));
+        if (!trocoNum) return avisar('Troco', 'Diga com quanto vai pagar, ou marque "Não preciso de troco".');
+        if (trocoNum < resumo.totalCliente) return avisar('Troco', `O valor precisa ser maior que o total de R$ ${resumo.totalCliente.toFixed(2)}.`);
+        if (trocoNum === resumo.totalCliente) trocoNum = null;
+      }
+    }
+
     // Garante que a conta tem perfil (evita o erro pedidos_cliente_id_fkey)
     await supabase.from('perfis').upsert({ id: userId }, { onConflict: 'id', ignoreDuplicates: true });
 
@@ -765,6 +782,17 @@ export default function ClienteScreen() {
       if (m.includes('loja')) return avisar('Loja indisponível', msg);
       if (m.includes('sessão') || m.includes('jwt') || m.includes('permission')) return avisar('Sessão expirada', 'Saia da conta, entre de novo e tente outra vez.');
       return avisar('Não foi possível fazer o pedido', `Tente de novo. Se continuar, mande um print desta mensagem para o suporte.\n\nDetalhe: ${msg || error?.code || 'desconhecido'}`);
+    }
+    if (metodoPagamento === 'entrega') {
+      const { error: erroPag } = await supabase.rpc('definir_pagamento_entrega', {
+        p_pedido: pedidoCriado.id, p_forma: pagEntrega,
+        p_bandeira: ['credito', 'debito', 'vale'].includes(pagEntrega) ? bandeiraEntrega : null,
+        p_troco: pagEntrega === 'dinheiro' ? trocoNum : null,
+      });
+      if (erroPag) {
+        await supabase.functions.invoke('cancelar-pedido', { body: { pedidoId: pedidoCriado.id, motivo: 'Forma de pagamento inválida' } });
+        return avisar('Forma de pagamento', `${erroPag.message}. O pedido não foi enviado; confira e tente de novo.`);
+      }
     }
     if (!retirada) salvarEndereco();
     if (Math.abs(Number(pedidoCriado.total_cliente) - resumo.totalCliente) >= 0.01) {
@@ -1240,6 +1268,58 @@ export default function ClienteScreen() {
                   ))}
                 </View>
 
+                {metodoPagamento === 'entrega' && (() => {
+                  const formas = formasDaLoja(lojaSelecionada);
+                  const vales = lojaSelecionada.vales_aceitos || [];
+                  const opcoes = FORMAS_ENTREGA.filter((f) => formas.includes(f.id)).concat(vales.length ? [{ id: 'vale', label: 'Vale-refeição', icone: '🍽️' }] : []);
+                  const bandeiras = pagEntrega === 'vale' ? vales : (lojaSelecionada.bandeiras_cartao || []);
+                  const chip = (ativo) => [s.btnPag, { marginBottom: 6 }, ativo && s.btnPagAtivo];
+                  return (
+                    <View style={{ marginTop: 8 }}>
+                      <Text style={[s.txt, { fontWeight: 'bold' }]}>Vai pagar {retiradaAtual ? 'na retirada' : 'na entrega'} com:</Text>
+                      <View style={[s.rowGap, { flexWrap: 'wrap' }]}>
+                        {opcoes.map((f) => (
+                          <TouchableOpacity key={f.id} style={chip(pagEntrega === f.id)} onPress={() => { setPagEntrega(f.id); setBandeiraEntrega(null); }}>
+                            <Text style={pagEntrega === f.id ? s.txtBranco : s.txtEscuro}>{f.icone} {f.label}</Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                      {['credito', 'debito', 'vale'].includes(pagEntrega) && (
+                        <>
+                          <Text style={[s.txt, { marginTop: 6 }]}>{pagEntrega === 'vale' ? 'Qual vale?' : 'Bandeira do cartão:'}</Text>
+                          <View style={[s.rowGap, { flexWrap: 'wrap' }]}>
+                            {bandeiras.map((b) => (
+                              <TouchableOpacity key={b} style={chip(bandeiraEntrega === b)} onPress={() => setBandeiraEntrega(b)}>
+                                <Text style={bandeiraEntrega === b ? s.txtBranco : s.txtEscuro}>{b}</Text>
+                              </TouchableOpacity>
+                            ))}
+                          </View>
+                          {!bandeiras.length && <Text style={[s.txt, { fontSize: 12 }]}>A loja não informou as bandeiras aceitas.</Text>}
+                        </>
+                      )}
+                      {pagEntrega === 'dinheiro' && (
+                        <>
+                          <TouchableOpacity style={[s.rowGap, { alignItems: 'center', marginTop: 6 }]} onPress={() => setSemTroco(!semTroco)}>
+                            <Text style={s.txt}>{semTroco ? '☑️' : '⬜'} Não preciso de troco</Text>
+                          </TouchableOpacity>
+                          {!semTroco && (
+                            <TextInput
+                              style={[s.input, { marginTop: 6 }]}
+                              placeholder={`Troco para quanto? (total R$ ${resumoAtual.totalCliente.toFixed(2)})`}
+                              keyboardType="decimal-pad"
+                              value={trocoPara}
+                              onChangeText={setTrocoPara}
+                            />
+                          )}
+                          {!semTroco && parseFloat(String(trocoPara).replace(',', '.')) > resumoAtual.totalCliente && (
+                            <Text style={s.verde}>Seu troco: R$ {(parseFloat(String(trocoPara).replace(',', '.')) - resumoAtual.totalCliente).toFixed(2)}</Text>
+                          )}
+                        </>
+                      )}
+                    </View>
+                  );
+                })()}
+
                 <View style={s.resumoBox}>
                   <Text style={s.txt}>Produtos: R$ {resumoAtual.subtotalProdutos.toFixed(2)}</Text>
                   <Text style={s.txt}>{retiradaAtual ? 'Retirada no local: grátis' : `Entrega ${latCliente ? `(${distAtual} km)` : ''}: R$ ${resumoAtual.valorEntrega.toFixed(2)}`}</Text>
@@ -1342,7 +1422,7 @@ export default function ClienteScreen() {
                   {Number(p.taxa_conveniencia) > 0 && <Text style={s.txt}>Taxa do cartão: R$ {Number(p.taxa_conveniencia).toFixed(2)}</Text>}
                   {Number(p.desconto_cupom) > 0 && <Text style={s.verde}>Cupom {p.cupom_codigo}: - R$ {Number(p.desconto_cupom).toFixed(2)}</Text>}
                   <Text style={s.totalTxt}>Total: R$ {Number(p.total_cliente).toFixed(2)}</Text>
-                  <Text style={s.txt}>Pagamento: {p.metodo_pagamento === 'pix_online' ? 'Pix pelo app' : p.metodo_pagamento === 'cartao_online' ? 'Cartão pelo app' : p.tipo_entrega === 'retirada' ? 'Na retirada' : 'Na entrega'}</Text>
+                  <Text style={s.txt}>Pagamento: {p.metodo_pagamento === 'pix_online' ? 'Pix pelo app' : p.metodo_pagamento === 'cartao_online' ? 'Cartão pelo app' : `${p.tipo_entrega === 'retirada' ? 'Na retirada' : 'Na entrega'}${p.pag_entrega_forma ? ` (${textoPagEntrega(p)})` : ''}`}</Text>
                   {p.tipo_entrega !== 'retirada' && <Text style={s.txt}>Endereço: {p.endereco_entrega}</Text>}
                 </View>
               )}

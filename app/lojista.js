@@ -18,7 +18,7 @@ import ExtratoLoja from '../components/ExtratoLoja';
 import ContaLegal from '../components/ContaLegal';
 import GruposOpcoes from '../components/GruposOpcoes';
 import { EMAIL_SUPORTE } from '../lib/contato';
-import { COLUNAS_LOJA, LINK_ENTREGADOR, textoAdicionais, SETORES_SUGERIDOS, CATEGORIAS_LOJA, MAX_CATEGORIAS, iconeCategoria } from '../lib/lojas';
+import { COLUNAS_LOJA, LINK_ENTREGADOR, textoAdicionais, SETORES_SUGERIDOS, CATEGORIAS_LOJA, MAX_CATEGORIAS, iconeCategoria, FORMAS_ENTREGA, BANDEIRAS_CARTAO, VALES_REFEICAO, textoPagEntrega } from '../lib/lojas';
 import { linkDaLoja } from '../lib/links';
 
 const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -49,6 +49,9 @@ export default function LojistaScreen() {
   const [aberta, setAberta] = useState(true);
   const [horarioAuto, setHorarioAuto] = useState(false);
   const [aceitaRetirada, setAceitaRetirada] = useState(false);
+  const [formasEntrega, setFormasEntrega] = useState(['dinheiro', 'pix', 'credito', 'debito']);
+  const [bandeirasCartao, setBandeirasCartao] = useState(['Visa', 'Mastercard', 'Elo']);
+  const [valesAceitos, setValesAceitos] = useState([]);
   const [aceitaEntrega, setAceitaEntrega] = useState(true);
   const [tempoPreparo, setTempoPreparo] = useState('30');
   const [logoLoja, setLogoLoja] = useState(null);
@@ -135,6 +138,9 @@ export default function LojistaScreen() {
       setAberta(data.aberta);
       setHorarioAuto(!!data.horario_auto);
       setAceitaRetirada(!!data.aceita_retirada);
+      if (Array.isArray(data.formas_entrega)) setFormasEntrega(data.formas_entrega);
+      if (Array.isArray(data.bandeiras_cartao)) setBandeirasCartao(data.bandeiras_cartao);
+      if (Array.isArray(data.vales_aceitos)) setValesAceitos(data.vales_aceitos);
       setAceitaEntrega(data.aceita_entrega !== false);
       setTempoPreparo(String(data.tempo_preparo_min ?? 30));
       setLogoLoja(data.logo_url || null);
@@ -285,6 +291,8 @@ export default function LojistaScreen() {
   async function salvarLoja() {
     if (!nomeLoja || !latLoja) return avisar('Atenção', 'Preencha o nome e capture o GPS da loja.');
     if (!categoriasLoja.length) return avisar('Atenção', 'Escolha pelo menos uma categoria para a sua loja.');
+    if (!formasEntrega.length && !valesAceitos.length) return avisar('Atenção', 'Marque pelo menos uma forma de pagamento na entrega.');
+    if (formasEntrega.some((f) => f === 'credito' || f === 'debito') && !bandeirasCartao.length) return avisar('Atenção', 'Marque as bandeiras de cartão que sua maquininha aceita.');
     if (!loja && !aceitouCobranca) return avisar('Atenção', 'Leia "Como funciona a cobrança" e marque que concorda antes de cadastrar a loja.');
     const hora = /^([01]?\d|2[0-3]):[0-5]\d$/;
     const ruim = DIAS.find((_, i) => { const h = horarios[String(i)]; return !h.fechado && (!hora.test(h.abre.trim()) || !hora.test(h.fecha.trim())); });
@@ -295,6 +303,7 @@ export default function LojistaScreen() {
       dono_id: userId, nome: nomeLoja.trim(), categoria: categoriasLoja[0], categorias: categoriasLoja,
       latitude: latLoja, longitude: lngLoja, aberta,
       horario_auto: horarioAuto, horarios, aceita_retirada: aceitaRetirada, aceita_entrega: aceitaEntrega,
+      formas_entrega: formasEntrega, bandeiras_cartao: bandeirasCartao, vales_aceitos: valesAceitos,
       tipo_frete: tipoFrete,
       frete_fixo_valor: parseFloat(freteFixoValor.replace(',', '.')) || 0,
       frete_gratis_acima: freteGratisAcima ? parseFloat(freteGratisAcima.replace(',', '.')) : null,
@@ -395,7 +404,7 @@ export default function LojistaScreen() {
       return l;
     }).join('\n');
     const pagamento = p.metodo_pagamento === 'entrega'
-      ? `💰 *COBRAR DO CLIENTE: R$ ${Number(p.total_cliente).toFixed(2)}* (Pix ou dinheiro na entrega)`
+      ? `💰 *COBRAR DO CLIENTE: R$ ${Number(p.total_cliente).toFixed(2)}*\n${textoPagEntrega(p)}${['credito', 'debito', 'vale'].includes(p.pag_entrega_forma) ? ' (levar a maquininha)' : ''}`
       : '✅ *JÁ PAGO NO APP* — não cobrar nada';
     const msg = [
       `🛵 *ENTREGA — ${loja.nome}*`,
@@ -489,6 +498,7 @@ export default function LojistaScreen() {
                 ? <Text style={[s.txt, { fontWeight: 'bold', color: '#1E88E5' }]}>🏃 CLIENTE VEM BUSCAR NA LOJA</Text>
                 : <Text style={s.txt}>📍 {p.endereco_entrega}</Text>}
               <Text style={s.txt}>💳 {p.metodo_pagamento === 'entrega' ? (p.tipo_entrega === 'retirada' ? 'Paga na Retirada' : 'Na Entrega') : 'Pago Online'} | Total: R$ {Number(p.total_cliente).toFixed(2)}</Text>
+              {p.metodo_pagamento === 'entrega' && <Text style={[s.txt, { fontWeight: 'bold' }]}>➡️ {textoPagEntrega(p)}</Text>}
               <Text style={s.verde}>✅ Seu ganho líquido: R$ {Number(p.repasse_lojista).toFixed(2)}</Text>
               {p.nota ? <Text style={s.txt}>Nota do cliente: {'⭐'.repeat(p.nota)}{p.comentario_nota ? ` — "${p.comentario_nota}"` : ''}</Text> : null}
               <View style={s.boxItens}>
@@ -795,6 +805,30 @@ export default function LojistaScreen() {
                   <Switch value={aceitaRetirada} onValueChange={setAceitaRetirada} />
                 </View>
               )}
+              {(() => {
+                const alterna = (lista, set, v) => set(lista.includes(v) ? lista.filter((x) => x !== v) : [...lista, v]);
+                const chip = (ativo) => ({ paddingVertical: 6, paddingHorizontal: 10, borderRadius: 16, borderWidth: 1, borderColor: '#EA1D2C', backgroundColor: ativo ? '#EA1D2C' : '#FFF', marginRight: 6, marginBottom: 6 });
+                const cor = (ativo) => ({ color: ativo ? '#FFF' : '#EA1D2C', fontSize: 13 });
+                const grupo = (titulo, itens, lista, set, rotulo = (x) => x) => (
+                  <>
+                    <Text style={[s.txt, { fontWeight: 'bold', marginTop: 6 }]}>{titulo}</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                      {itens.map((x) => { const id = x.id || x; const on = lista.includes(id); return (
+                        <TouchableOpacity key={id} style={chip(on)} onPress={() => alterna(lista, set, id)}><Text style={cor(on)}>{rotulo(x)}</Text></TouchableOpacity>
+                      ); })}
+                    </View>
+                  </>
+                );
+                return (
+                  <View style={{ backgroundColor: '#F7F7F7', borderRadius: 8, padding: 10, marginBottom: 12 }}>
+                    <Text style={[s.txt, { fontWeight: 'bold' }]}>💰 Pagamento na entrega/retirada</Text>
+                    <Text style={[s.txt, { fontSize: 12 }]}>O cliente só vê o que você marcar. Toque em Salvar depois de mudar.</Text>
+                    {grupo('Formas aceitas', FORMAS_ENTREGA, formasEntrega, setFormasEntrega, (f) => `${f.icone} ${f.label}`)}
+                    {(formasEntrega.includes('credito') || formasEntrega.includes('debito')) && grupo('Bandeiras da maquininha', BANDEIRAS_CARTAO, bandeirasCartao, setBandeirasCartao)}
+                    {grupo('Vale-refeição aceito', VALES_REFEICAO, valesAceitos, setValesAceitos)}
+                  </View>
+                );
+              })()}
               {loja ? (
                 <View style={[s.rowBetween, { marginBottom: 12 }]}>
                   {logoLoja ? <Image source={{ uri: logoLoja }} style={{ width: 72, height: 72, borderRadius: 36 }} /> : <View style={[{ width: 72, height: 72, borderRadius: 36 }, s.fotoVazia]}><Text style={s.txt}>Sem logo</Text></View>}
