@@ -536,9 +536,13 @@ export default function LojistaScreen() {
                         <Text style={s.txtBranco}>📲 Motoboy</Text>
                       </TouchableOpacity>
                     )}
-                    <TouchableOpacity style={[s.btnAcao, { backgroundColor: '#1E88E5' }]} onPress={() => supabase.from('pedidos').update({ status: 'entregue' }).eq('id', p.id).then(() => { carregarPedidos(loja.id); carregarLoja(userId); })}>
-                      <Text style={s.txtBranco}>Concluir</Text>
-                    </TouchableOpacity>
+                    {p.tipo_entrega === 'retirada' ? (
+                      <TouchableOpacity style={[s.btnAcao, { backgroundColor: '#1E88E5' }]} onPress={() => supabase.from('pedidos').update({ status: 'entregue' }).eq('id', p.id).then(() => { carregarPedidos(loja.id); carregarLoja(userId); })}>
+                        <Text style={s.txtBranco}>Concluir</Text>
+                      </TouchableOpacity>
+                    ) : (
+                      <Text style={[s.txt, { flex: 1 }]}>O motoboy finaliza com o código que o cliente passa na entrega.</Text>
+                    )}
                   </>
                 )}
               </View>

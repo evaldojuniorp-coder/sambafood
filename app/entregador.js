@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Platform, Linking } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Platform, Linking } from 'react-native';
 import * as Location from 'expo-location';
 import { useLocalSearchParams } from 'expo-router';
 import { supabase } from '../lib/supabase';
@@ -12,6 +12,7 @@ export default function EntregadorScreen() {
   const { token } = useLocalSearchParams();
   const [ativo, setAtivo] = useState(false);
   const [entregue, setEntregue] = useState(false);
+  const [codigo, setCodigo] = useState('');
   const [chatAberto, setChatAberto] = useState(false);
   const [segundoPlano, setSegundoPlano] = useState(false);
   const [destino, setDestino] = useState(null);
@@ -64,10 +65,11 @@ export default function EntregadorScreen() {
   }
 
   async function confirmarEntrega() {
-    const ok = await confirmar('Entregou o pedido?', 'Só confirme depois de entregar na mão do cliente.', 'Sim, entreguei');
-    if (!ok) return;
-    const { data, error } = await supabase.rpc('entregador_confirmar_entrega', { p_token: String(token) });
-    if (error || !data) return avisar('Ops', 'Não foi possível confirmar. O pedido pode já estar finalizado.');
+    if (codigo.trim().length !== 4) return avisar('Código de entrega', 'Peça ao cliente o código de 4 dígitos que aparece no app dele.');
+    const { data, error } = await supabase.rpc('entregador_confirmar_entrega', { p_token: String(token), p_codigo: codigo.trim() });
+    if (error) return avisar('Ops', 'Não foi possível confirmar. Tente de novo.');
+    if (data === 'codigo_errado') return avisar('Código errado', 'Confira com o cliente o código de 4 dígitos.');
+    if (data !== 'ok') return avisar('Ops', 'Este pedido já foi finalizado.');
     await pararGpsSegundoPlano();
     setSegundoPlano(false);
     setAtivo(false);
@@ -131,9 +133,17 @@ export default function EntregadorScreen() {
       {entregue ? (
         <Text style={[s.txt, { marginTop: 24, color: '#2E7D32', fontWeight: 'bold' }]}>✅ Pedido entregue</Text>
       ) : (
-        <TouchableOpacity style={[s.btn, { backgroundColor: '#1E88E5', marginTop: 16 }]} onPress={confirmarEntrega}>
-          <Text style={s.btnTxt}>✅ Entreguei o pedido</Text>
-        </TouchableOpacity>
+        <View style={{ marginTop: 16 }}>
+          <Text style={s.txt}>Ao entregar, peça ao cliente o código de 4 dígitos:</Text>
+          <TextInput
+            value={codigo} onChangeText={(t) => setCodigo(t.replace(/\D/g, '').slice(0, 4))}
+            keyboardType="number-pad" maxLength={4} placeholder="0000"
+            style={{ borderWidth: 1, borderColor: '#CCC', borderRadius: 10, padding: 12, fontSize: 24, letterSpacing: 8, textAlign: 'center', marginTop: 8, backgroundColor: '#FFF' }}
+          />
+          <TouchableOpacity style={[s.btn, { backgroundColor: '#1E88E5', marginTop: 10 }]} onPress={confirmarEntrega}>
+            <Text style={s.btnTxt}>✅ Confirmar entrega</Text>
+          </TouchableOpacity>
+        </View>
       )}
 
       {token ? (

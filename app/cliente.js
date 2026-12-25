@@ -1348,6 +1348,14 @@ export default function ClienteScreen() {
                 </View>
               )}
 
+              {p.tipo_entrega !== 'retirada' && p.codigo_entrega && !['entregue', 'cancelado', 'aguardando_pagamento'].includes(p.status) && (
+                <View style={{ marginTop: 8, padding: 12, borderRadius: 12, backgroundColor: '#FFF3E0', alignItems: 'center' }}>
+                  <Text style={s.txt}>Código de entrega</Text>
+                  <Text style={{ fontSize: 28, fontWeight: '800', letterSpacing: 8, color: '#333' }}>{p.codigo_entrega}</Text>
+                  <Text style={[s.txt, { textAlign: 'center' }]}>Passe só para o motoboy, na hora de receber.</Text>
+                </View>
+              )}
+
               {p.status === 'saiu_entrega' && (
                 <TouchableOpacity style={[s.btnPrincipal, { backgroundColor: '#2E7D32' }]} onPress={() => confirmarRecebimento(p)}>
                   <Text style={s.txtBranco}>{p.tipo_entrega === 'retirada' ? '✅ Já retirei meu pedido' : '✅ Recebi meu pedido'}</Text>
