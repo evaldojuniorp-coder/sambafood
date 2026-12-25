@@ -171,7 +171,10 @@ export default function AdminScreen() {
       pedido_minimo: parseFloat(minimo.replace(',', '.')) || 0,
       limite_verba: parseFloat(verba.replace(',', '.')),
     });
-    if (error) avisar('Erro', error.message);
+    if (error) {
+      if (error.code === '23505') return avisar('Código já existe', 'Já existe um cupom com esse código. Escolha outro.');
+      return avisar('Erro ao criar cupom', error.message);
+    }
     else {
       avisar('Cupom criado!', 'Já está disponível para os clientes.');
       setCodigo(''); setDesconto(''); setMinimo(''); setVerba('');

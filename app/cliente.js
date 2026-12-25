@@ -19,7 +19,7 @@ import { EMAIL_SUPORTE } from '../lib/contato';
 import { CHAVE_LOJA_PENDENTE } from '../lib/links';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { COLUNAS_LOJA, definirCobranca, lojaVisivel, textoAdicionais, setorProduto, categoriaLoja, iconeCategoria, fazEntrega, soRetirada } from '../lib/lojas';
+import { COLUNAS_LOJA, definirCobranca, lojaVisivel, textoAdicionais, setorProduto, categoriaLoja, categoriasDaLoja, iconeCategoria, fazEntrega, soRetirada } from '../lib/lojas';
 import { mapaGrupos, calcularOpcoes, precoAPartirDe, temOpcoes, tamanhoEscolhido, maxDoGrupo, precoOpcao, fracao } from '../lib/opcoes';
 import { registrarAvisosCliente, desligarAvisosCliente } from '../lib/notificacoes';
 import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido, comAbertaAgora, tempoEstimado } from '../lib/calculos';
@@ -875,13 +875,13 @@ export default function ClienteScreen() {
   // Categorias da tela inicial: só as que têm loja, as com mais lojas primeiro (Outros por último)
   const lojasPerto = lojas.filter(entregaNoLocal);
   const contagemCat = {};
-  lojasPerto.forEach((l) => { const c = categoriaLoja(l); contagemCat[c] = (contagemCat[c] || 0) + 1; });
+  lojasPerto.forEach((l) => { categoriasDaLoja(l).forEach((c) => { contagemCat[c] = (contagemCat[c] || 0) + 1; }); });
   const categoriasHome = Object.keys(contagemCat).sort((a, b) => (a === 'Outros') - (b === 'Outros') || contagemCat[b] - contagemCat[a] || a.localeCompare(b, 'pt-BR'));
   const temFavoritas = lojasPerto.some((l) => favoritos.includes(l.id));
   const catFiltro = categoriasHome.includes(categoriaAtiva) || (categoriaAtiva === 'Favoritos' && temFavoritas) ? categoriaAtiva : 'Todas';
   const lojasFiltradas = catFiltro === 'Todas' ? lojasPerto
     : catFiltro === 'Favoritos' ? lojasPerto.filter((l) => favoritos.includes(l.id))
-    : lojasPerto.filter((l) => categoriaLoja(l) === catFiltro);
+    : lojasPerto.filter((l) => categoriasDaLoja(l).includes(catFiltro));
 
   // Produto com tamanhos e sem setor vai para "Pizzas"; Pizzas aparece primeiro, Outros por último
   const setorDoProduto = (prod) => {
@@ -997,7 +997,7 @@ export default function ClienteScreen() {
                       <Text style={s.titulo}>{l.nome}</Text>
                       <Text style={[s.badge, !l.aberta && { backgroundColor: '#EEE', color: '#777' }]}>{l.aberta ? 'ABERTA' : 'FECHADA'}</Text>
                     </View>
-                    <Text style={s.txt}>{l.categoria}</Text>
+                    <Text style={s.txt}>{categoriasDaLoja(l).join(' • ')}</Text>
                   </TouchableOpacity>
                 ))}
                 {resultado.produtos.length > 0 && <Text style={s.secao}>Produtos ({resultado.produtos.length})</Text>}
@@ -1058,7 +1058,7 @@ export default function ClienteScreen() {
                       {l.aberta ? 'ABERTA' : 'FECHADA'}
                     </Text>
                   </View>
-                  <Text style={[s.txt, { marginTop: 2 }]} numberOfLines={1}>{l.categoria}</Text>
+                  <Text style={[s.txt, { marginTop: 2 }]} numberOfLines={1}>{categoriasDaLoja(l).join(' • ')}</Text>
                   <View style={s.chips}>
                     <Text style={s.chip}>{l.nota_qtd > 0 ? `⭐ ${Number(l.nota_media).toFixed(1).replace('.', ',')} (${l.nota_qtd})` : '✨ Novo'}</Text>
                     <Text style={s.chip}>🕒 {tempoEstimado(l, latCliente ? calcularDistanciaKm(l.latitude, l.longitude, latCliente, lngCliente) : null)}</Text>

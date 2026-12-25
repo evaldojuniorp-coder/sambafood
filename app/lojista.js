@@ -18,7 +18,7 @@ import ExtratoLoja from '../components/ExtratoLoja';
 import ContaLegal from '../components/ContaLegal';
 import GruposOpcoes from '../components/GruposOpcoes';
 import { abrirWhatsApp, EMAIL_SUPORTE } from '../lib/contato';
-import { COLUNAS_LOJA, LINK_ENTREGADOR, textoAdicionais, SETORES_SUGERIDOS, CATEGORIAS_LOJA, iconeCategoria } from '../lib/lojas';
+import { COLUNAS_LOJA, LINK_ENTREGADOR, textoAdicionais, SETORES_SUGERIDOS, CATEGORIAS_LOJA, MAX_CATEGORIAS, iconeCategoria } from '../lib/lojas';
 import { linkDaLoja } from '../lib/links';
 
 const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -43,7 +43,7 @@ export default function LojistaScreen() {
   const [configApp, setConfigApp] = useState(null); // taxas do SambaFood (para explicar a cobrança)
   const [aceitouCobranca, setAceitouCobranca] = useState(false);
   const [planoCadastro, setPlanoCadastro] = useState('bairro');
-  const [categoriaLoja, setCategoriaLoja] = useState('Lanches');
+  const [categoriasLoja, setCategoriasLoja] = useState([]);
   const [latLoja, setLatLoja] = useState(null);
   const [lngLoja, setLngLoja] = useState(null);
   const [aberta, setAberta] = useState(true);
@@ -129,7 +129,7 @@ export default function LojistaScreen() {
       setAcertosLoja(acs || []);
       setLoja(data);
       setNomeLoja(data.nome);
-      setCategoriaLoja(data.categoria || 'Lanches');
+      setCategoriasLoja(Array.isArray(data.categorias) && data.categorias.length ? data.categorias : CATEGORIAS_LOJA.filter((c) => c.toLowerCase() === String(data.categoria || '').trim().toLowerCase()));
       setLatLoja(data.latitude);
       setLngLoja(data.longitude);
       setAberta(data.aberta);
@@ -284,6 +284,7 @@ export default function LojistaScreen() {
 
   async function salvarLoja() {
     if (!nomeLoja || !latLoja) return avisar('Atenção', 'Preencha o nome e capture o GPS da loja.');
+    if (!categoriasLoja.length) return avisar('Atenção', 'Escolha pelo menos uma categoria para a sua loja.');
     if (!loja && !aceitouCobranca) return avisar('Atenção', 'Leia "Como funciona a cobrança" e marque que concorda antes de cadastrar a loja.');
     const hora = /^([01]?\d|2[0-3]):[0-5]\d$/;
     const ruim = DIAS.find((_, i) => { const h = horarios[String(i)]; return !h.fechado && (!hora.test(h.abre.trim()) || !hora.test(h.fecha.trim())); });
@@ -291,7 +292,7 @@ export default function LojistaScreen() {
       return avisar('Horário inválido', `Confira o horário de ${ruim}. Use o formato 18:00.`);
     }
     const dados = {
-      dono_id: userId, nome: nomeLoja.trim(), categoria: categoriaLoja.trim(),
+      dono_id: userId, nome: nomeLoja.trim(), categoria: categoriasLoja[0], categorias: categoriasLoja,
       latitude: latLoja, longitude: lngLoja, aberta,
       horario_auto: horarioAuto, horarios, aceita_retirada: aceitaRetirada, aceita_entrega: aceitaEntrega,
       tipo_frete: tipoFrete,
@@ -837,19 +838,24 @@ export default function LojistaScreen() {
                 </View>
               )}
               <TextInput style={s.input} placeholder="Nome do Estabelecimento" value={nomeLoja} onChangeText={setNomeLoja} />
-              <TextInput style={s.input} placeholder="Categoria (Lanches, Pizzaria, Açaí...)" value={categoriaLoja} onChangeText={setCategoriaLoja} />
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }} contentContainerStyle={{ gap: 6 }}>
+              <Text style={[s.txt, { marginTop: 8, fontWeight: '600' }]}>Categorias da loja (até {MAX_CATEGORIAS})</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
                 {CATEGORIAS_LOJA.map((c) => {
-                  const sel = categoriaLoja.trim().toLowerCase() === c.toLowerCase();
+                  const sel = categoriasLoja.includes(c);
                   return (
-                    <TouchableOpacity key={c} onPress={() => setCategoriaLoja(c)}
+                    <TouchableOpacity key={c}
+                      onPress={() => {
+                        if (sel) return setCategoriasLoja(categoriasLoja.filter((x) => x !== c));
+                        if (categoriasLoja.length >= MAX_CATEGORIAS) return avisar('Limite', `Escolha no máximo ${MAX_CATEGORIAS} categorias.`);
+                        setCategoriasLoja([...categoriasLoja, c]);
+                      }}
                       style={{ paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: sel ? '#EA1D2C' : '#CCC', backgroundColor: sel ? '#EA1D2C' : '#FFF' }}>
                       <Text style={{ color: sel ? '#FFF' : '#333', fontWeight: '600' }}>{iconeCategoria(c)} {c}</Text>
                     </TouchableOpacity>
                   );
                 })}
-              </ScrollView>
-              <Text style={[s.txt, { marginTop: 4 }]}>A categoria aparece na tela inicial do cliente, para ele achar sua loja.</Text>
+              </View>
+              <Text style={[s.txt, { marginTop: 4 }]}>Sua loja aparece em cada categoria escolhida na tela inicial do cliente.</Text>
               <TouchableOpacity style={s.btnGps} onPress={capturarGpsLoja}>
                 <Text style={s.txtBranco}>{latLoja ? '📍 GPS Salvo (Atualizar)' : '📍 Marcar GPS da Loja'}</Text>
               </TouchableOpacity>
