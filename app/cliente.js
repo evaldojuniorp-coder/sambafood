@@ -1091,12 +1091,11 @@ export default function ClienteScreen() {
               {lojaSelecionada.nota_qtd > 0 ? `⭐ ${Number(lojaSelecionada.nota_media).toFixed(1).replace('.', ',')} (${lojaSelecionada.nota_qtd} avaliações)` : '✨ Loja nova'} • 🕒 {retiradaAtual ? 'Retirada em ' + tempoEstimado(lojaSelecionada, 0, true) : tempoEstimado(lojaSelecionada, latCliente ? distAtual : null)}
             </Text>
             {!lojaSelecionada.aberta && <Text style={[s.aviso, { marginTop: 0, marginBottom: 12 }]}>Esta loja está fechada agora.</Text>}
-            {cuponsAtivos.filter((c) => !c.loja_id || c.loja_id === lojaSelecionada.id).map((c) => (
-              <TouchableOpacity key={c.id} style={[s.card, { borderLeftWidth: 5, borderLeftColor: '#2E7D32', paddingVertical: 10 }]} onPress={() => { setCodigoCupom(c.codigo); avisar('Código copiado pro carrinho', `Toque em Aplicar no carrinho para usar o ${c.codigo}.`); }}>
-                <Text style={s.titulo}>🎟️ {c.codigo} • R$ {Number(c.valor_desconto).toFixed(2)} off</Text>
-                <Text style={s.txt}>Pedido mínimo R$ {Number(c.pedido_minimo).toFixed(2)} • {c.cliente_id ? 'seu cupom de indicação' : c.loja_id ? 'cupom da loja' : 'cupom SambaFood'} • toque para usar</Text>
-              </TouchableOpacity>
-            ))}
+            <CarrosselCupons
+              naLoja
+              cupons={cuponsAtivos.filter((c) => !c.loja_id || c.loja_id === lojaSelecionada.id)}
+              aoTocar={(c) => { setCodigoCupom(c.codigo); avisar('Código copiado pro carrinho', `Toque em Aplicar no carrinho para usar o ${c.codigo}.`); }}
+            />
 
             {avaliacoes.some((a) => a.comentario) && (
               <View style={s.card}>

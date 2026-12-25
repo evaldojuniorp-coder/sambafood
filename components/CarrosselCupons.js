@@ -3,8 +3,9 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet, useWindowDimensio
 import { copiar } from '../lib/compartilhar';
 import { avisar } from '../lib/avisar';
 
-// Cupons da tela inicial em carrossel horizontal: passa sozinho a cada 4 s,
-// dá pra arrastar, e tocar copia o código. Com muitos cupons, ocupa só uma faixa.
+// Cupons em carrossel horizontal (tela inicial e página da loja): passa sozinho
+// a cada 4 s, dá pra arrastar. Com muitos cupons, ocupa só uma faixa.
+// Sem aoTocar, tocar copia o código. Na loja, aoTocar põe o código no carrinho.
 const CORES = [
   ['#EA1D2C', '#FF6B35'],
   ['#2E7D32', '#43A047'],
@@ -13,7 +14,7 @@ const CORES = [
   ['#1565C0', '#42A5F5'],
 ];
 
-export default function CarrosselCupons({ cupons }) {
+export default function CarrosselCupons({ cupons, aoTocar, naLoja = false }) {
   const { width } = useWindowDimensions();
   const larguraTela = Math.min(width, 700);
   const largura = cupons.length > 1 ? Math.round(larguraTela * 0.78) : larguraTela - 32;
@@ -61,7 +62,11 @@ export default function CarrosselCupons({ cupons }) {
             <TouchableOpacity
               key={c.id}
               activeOpacity={0.85}
-              onPress={async () => { await copiar(c.codigo); avisar('Código copiado', `${c.codigo}: cole no campo de cupom ao finalizar o pedido.`); }}
+              onPress={async () => {
+                if (aoTocar) return aoTocar(c);
+                await copiar(c.codigo);
+                avisar('Código copiado', `${c.codigo}: cole no campo de cupom ao finalizar o pedido.`);
+              }}
               style={[st.card, { width: largura, backgroundColor: cor1 }]}
             >
               <View style={[st.bolha, { backgroundColor: cor2 }]} />
@@ -75,7 +80,9 @@ export default function CarrosselCupons({ cupons }) {
                   <Text style={st.codigo}>{c.codigo}</Text>
                 </View>
                 <Text style={st.onde} numberOfLines={1}>
-                  {c.loja_id ? `Só na ${c.lojas?.nome || 'loja'}` : 'Todas as lojas'} • toque p/ copiar
+                  {naLoja
+                    ? `${c.cliente_id ? 'Seu cupom de indicação' : c.loja_id ? 'Cupom da loja' : 'Cupom SambaFood'} • toque p/ usar`
+                    : `${c.loja_id ? `Só na ${c.lojas?.nome || 'loja'}` : 'Todas as lojas'} • toque p/ copiar`}
                 </Text>
               </View>
             </TouchableOpacity>
