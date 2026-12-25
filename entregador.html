@@ -46,7 +46,9 @@
     <div class="card">
       <p id="status">Toque abaixo para começar a entrega.</p>
       <button id="btnGps" class="btn verde">Iniciar entrega ao vivo</button>
-      <button id="btnEntreguei" class="btn azul">✅ Entreguei o pedido</button>
+      <p style="margin:12px 0 6px">Ao entregar, peça ao cliente o código de 4 dígitos:</p>
+      <input id="codigoEntrega" inputmode="numeric" maxlength="4" placeholder="0000" style="width:100%;box-sizing:border-box;padding:12px;font-size:24px;letter-spacing:8px;text-align:center;border:1px solid #ccc;border-radius:10px">
+      <button id="btnEntreguei" class="btn azul">✅ Confirmar entrega</button>
       <div class="aviso" id="avisoTela"><b>📱 Mantenha esta tela aberta</b> durante a entrega. Se trocar de app ou bloquear o celular, o cliente para de ver você no mapa.</div>
       <div id="telaLigada"></div>
     </div>
@@ -148,9 +150,11 @@
   // Confirmar entrega
   var btnEnt = document.getElementById('btnEntreguei');
   btnEnt.onclick = function () {
-    if (!confirm('Entregou o pedido?\n\nSó confirme depois de entregar na mão do cliente.')) return;
-    rpc('entregador_confirmar_entrega', { p_token: token }).then(function (ok) {
-      if (!ok) { alert('Não foi possível confirmar. O pedido pode já estar finalizado.'); return; }
+    var cod = (document.getElementById('codigoEntrega').value || '').replace(/\D/g, '');
+    if (cod.length !== 4) { alert('Peça ao cliente o código de 4 dígitos que aparece no app dele.'); return; }
+    rpc('entregador_confirmar_entrega', { p_token: token, p_codigo: cod }).then(function (r) {
+      if (r === 'codigo_errado') { alert('Código errado. Confira com o cliente.'); return; }
+      if (r !== 'ok') { alert('Não foi possível confirmar. O pedido pode já estar finalizado.'); return; }
       entregue = true;
       if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
       desligarTela();
