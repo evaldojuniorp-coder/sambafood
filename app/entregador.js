@@ -18,11 +18,14 @@ export default function EntregadorScreen() {
   const [segundoPlano, setSegundoPlano] = useState(false);
   const [destino, setDestino] = useState(null);
   const [posWeb, setPosWeb] = useState(null);
+  const [chegouEm, setChegouEm] = useState(null);
+  const [agora, setAgora] = useState(Date.now());
+  const [ocupado, setOcupado] = useState(false);
 
   // Busca o destino para desenhar a rota na tela (app e navegador)
   useEffect(() => {
     if (!token) return;
-    supabase.rpc('entregador_destino', { p_token: String(token) }).then(({ data }) => { if (data && data[0]) setDestino(data[0]); });
+    supabase.rpc('entregador_destino', { p_token: String(token) }).then(({ data }) => { if (data && data[0]) { setDestino(data[0]); if (data[0].chegou_em) setChegouEm(new Date(data[0].chegou_em).getTime()); } });
   }, [token]);
 
   // Navegador: mantém a tela acesa durante a entrega (o GPS do navegador para se a tela apagar)
@@ -46,6 +49,59 @@ export default function EntregadorScreen() {
       .then((s2) => { if (vivo) sub = s2; else s2.remove(); }).catch(() => {});
     return () => { vivo = false; if (sub) sub.remove(); };
   }, [ativo, entregue]);
+
+  // Contagem dos 10 minutos de espera depois do "Cheguei"
+  useEffect(() => {
+    if (!chegouEm || entregue) return undefined;
+    const t = setInterval(() => setAgora(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [chegouEm, entregue]);
+
+  async function posicaoAgora() {
+    const { status } = await Location.requestForegroundPermissionsAsync();
+    if (status !== 'granted') return null;
+    try {
+      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      return { lat: loc.coords.latitude, lng: loc.coords.longitude };
+    } catch (e) { return posWeb; }
+  }
+
+  async function cheguei() {
+    if (ocupado) return;
+    setOcupado(true);
+    const pos = await posicaoAgora();
+    setOcupado(false);
+    if (!pos) return avisar('GPS', 'Permita o acesso ao GPS para marcar a chegada.');
+    const { data, error } = await supabase.rpc('entregador_cheguei', { p_token: String(token), p_lat: pos.lat, p_lng: pos.lng });
+    if (error) return avisar('Ops', 'Não foi possível marcar a chegada. Tente de novo.');
+    if (String(data).indexOf('longe:') === 0) return avisar('Ainda longe', 'Você está a ' + String(data).slice(6) + ' m do endereço. Chegue a até 300 m para marcar.');
+    if (data === 'sem_gps') return avisar('GPS', 'Não foi possível ler sua localização. Tente de novo.');
+    if (data !== 'ok' && data !== 'ja') return avisar('Ops', 'Este pedido já foi finalizado.');
+    setChegouEm(Date.now());
+    setAgora(Date.now());
+    avisar('Chegada marcada', 'O cliente foi avisado. Espere até 10 minutos.');
+  }
+
+  async function clienteAusente() {
+    const ok = await confirmar('Cliente não apareceu?', 'O pedido será cancelado sem reembolso e a loja será avisada. Leve o pedido de volta para a loja.', 'Cancelar pedido');
+    if (!ok) return;
+    const pos = await posicaoAgora();
+    const { data, error } = await supabase.rpc('entregador_cliente_ausente', { p_token: String(token), p_lat: pos ? pos.lat : null, p_lng: pos ? pos.lng : null });
+    if (error) return avisar('Ops', 'Não foi possível cancelar. Tente de novo.');
+    if (String(data).indexOf('espere:') === 0) {
+      const seg = Number(String(data).slice(7)) || 0;
+      return avisar('Ainda não', 'Espere mais ' + Math.ceil(seg / 60) + ' min.');
+    }
+    if (data !== 'ok') return avisar('Ops', 'Este pedido já foi finalizado.');
+    await pararGpsSegundoPlano();
+    setSegundoPlano(false);
+    setAtivo(false);
+    setEntregue(true);
+    avisar('Pedido cancelado', 'Cliente não encontrado. Leve o pedido de volta para a loja.');
+  }
+
+  const faltaSeg = chegouEm ? Math.max(0, Math.ceil((chegouEm + 600000 - agora) / 1000)) : null;
+  const faltaTxt = faltaSeg === null ? '' : Math.floor(faltaSeg / 60) + ':' + String(faltaSeg % 60).padStart(2, '0');
 
   // Se o app reabrir com a entrega já transmitindo, mostra como ativa
   useEffect(() => { gpsSegundoPlanoAtivo().then((on) => { if (on) { setAtivo(true); setSegundoPlano(true); } }); }, []);
@@ -170,6 +226,17 @@ export default function EntregadorScreen() {
           <TouchableOpacity style={[s.btn, { backgroundColor: '#1E88E5', marginTop: 10 }]} onPress={confirmarEntrega}>
             <Text style={s.btnTxt}>✅ Confirmar entrega</Text>
           </TouchableOpacity>
+          {!chegouEm ? (
+            <TouchableOpacity style={[s.btn, { backgroundColor: '#00897B', marginTop: 10 }]} onPress={cheguei}>
+              <Text style={s.btnTxt}>{ocupado ? 'Lendo GPS...' : '📍 Cheguei'}</Text>
+            </TouchableOpacity>
+          ) : faltaSeg > 0 ? (
+            <Text style={[s.txt, { marginTop: 12, marginBottom: 0 }]}>Cliente avisado. Espere {faltaTxt} antes de marcar ausência.</Text>
+          ) : (
+            <TouchableOpacity style={[s.btn, { backgroundColor: '#6D4C41', marginTop: 10 }]} onPress={clienteAusente}>
+              <Text style={s.btnTxt}>🚫 Cliente não apareceu</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity style={{ marginTop: 14, alignItems: 'center' }} onPress={clienteSemCodigo}>
             <Text style={{ color: '#C62828', fontWeight: 'bold', fontSize: 15 }}>Cliente sem código</Text>
           </TouchableOpacity>

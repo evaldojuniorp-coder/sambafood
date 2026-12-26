@@ -1445,6 +1445,13 @@ export default function ClienteScreen() {
                 </View>
               )}
 
+              {p.status === 'saiu_entrega' && p.chegou_em && p.tipo_entrega !== 'retirada' && (
+                <View style={{ marginTop: 8, padding: 12, borderRadius: 12, backgroundColor: '#E3F2FD' }}>
+                  <Text style={{ fontWeight: 'bold', fontSize: 16, color: '#0D47A1' }}>📍 O motoboy chegou!</Text>
+                  <Text style={[s.txt, { marginTop: 4 }]}>Vá receber seu pedido. Se ninguém atender em 10 minutos, o pedido é cancelado sem reembolso. Se houve algum problema, peça análise em Ajuda.</Text>
+                </View>
+              )}
+
               {p.status === 'saiu_entrega' && (
                 <TouchableOpacity style={[s.btnPrincipal, { backgroundColor: '#2E7D32' }]} onPress={() => confirmarRecebimento(p)}>
                   <Text style={s.txtBranco}>{p.tipo_entrega === 'retirada' ? '✅ Já retirei meu pedido' : '✅ Recebi meu pedido'}</Text>
