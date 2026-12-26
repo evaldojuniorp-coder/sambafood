@@ -295,7 +295,7 @@ export default function ClienteScreen() {
   }
 
   async function carregarPerfil(uid) {
-    const { data } = await supabase.from('perfis').select('nome, telefone').eq('id', uid).single();
+    const { data } = await supabase.from('perfis').select('nome, telefone, so_online_restantes').eq('id', uid).single();
     if (data) { setPerfil(data); setNovoTelefone(data.telefone || ''); }
   }
 
@@ -415,10 +415,11 @@ export default function ClienteScreen() {
 
   async function abrirLoja(loja) {
     setLojaSelecionada(loja);
+    if (userId) carregarPerfil(userId);
     setCarrinho([]);
     setCupomAplicado(null);
     setSetorAtivo('Todos');
-    setMetodoPagamento(loja.mp_conectado ? 'pix_online' : 'entrega');
+    setMetodoPagamento(loja.mp_conectado || (perfil && perfil.so_online_restantes > 0) ? 'pix_online' : 'entrega');
     setPagEntrega(null); setBandeiraEntrega(null); setSemTroco(false); setTrocoPara('');
     setTipoEntrega(soRetirada(loja) ? 'retirada' : 'entrega');
     setAvaliacoes([]); setVerTodasAval(false);
@@ -706,6 +707,9 @@ export default function ClienteScreen() {
   async function enviarPedido() {
     if (!comAbertaAgora(lojaSelecionada).aberta) return avisar('Loja fechada', 'Esta loja não está recebendo pedidos agora.');
     if (carrinho.length === 0) return avisar('Carrinho vazio', 'Adicione itens antes de pedir.');
+    if (metodoPagamento === 'entrega' && perfil && perfil.so_online_restantes > 0) {
+      return avisar('Pague pelo app', 'Você não foi encontrado no endereço num pedido anterior. ' + (perfil.so_online_restantes === 1 ? 'Neste pedido' : 'Nos próximos ' + perfil.so_online_restantes + ' pedidos') + ', o pagamento é só pelo app.');
+    }
     if (metodoPagamento === 'entrega' && lojaSelecionada.entrega_bloqueada) {
       return avisar('Pagamento na entrega indisponível', 'Esta loja só aceita pagamento pelo app.');
     }
@@ -783,6 +787,7 @@ export default function ClienteScreen() {
     if (error || !pedidoCriado?.id) {
       const msg = error?.message || '';
       const m = msg.toLowerCase();
+      if (m.includes('so_online')) return avisar('Pague pelo app', 'Você não foi encontrado no endereço num pedido anterior. Por enquanto, o pagamento é só pelo app.');
       if (m.includes('não faz entrega')) return avisar('Entrega indisponível', 'Esta loja agora só aceita retirada no local. Abra a loja de novo e escolha retirada.');
       if (m.includes('retirada')) return avisar('Retirada indisponível', 'Esta loja não aceita mais retirada no local. Escolha entrega.');
       if (m.includes('cupom')) { setCupomAplicado(null); return avisar('Problema com o cupom', msg + '. O cupom foi retirado; tente finalizar de novo.'); }
@@ -1262,12 +1267,15 @@ export default function ClienteScreen() {
                 </View>
 
                 <Text style={[s.txt, { fontWeight: 'bold', marginTop: 12 }]}>Forma de Pagamento:</Text>
+                {perfil && perfil.so_online_restantes > 0 ? (
+                  <Text style={[s.txt, { color: '#C62828' }]}>Pagamento na entrega bloqueado {perfil.so_online_restantes === 1 ? 'neste pedido' : 'por mais ' + perfil.so_online_restantes + ' pedidos'}: você não foi encontrado no endereço antes.</Text>
+                ) : null}
                 <View style={s.rowGap}>
                   {[
                     { id: 'pix_online', label: 'Pix App' },
                     { id: 'cartao_online', label: 'Cartão App' },
                     { id: 'entrega', label: retiradaAtual ? 'Na Retirada' : 'Na Entrega' },
-                  ].filter((m) => (m.id === 'entrega' ? !lojaSelecionada.entrega_bloqueada : lojaSelecionada.mp_conectado)).map((m) => (
+                  ].filter((m) => (m.id === 'entrega' ? !lojaSelecionada.entrega_bloqueada && !(perfil && perfil.so_online_restantes > 0) : lojaSelecionada.mp_conectado)).map((m) => (
                     <TouchableOpacity
                       key={m.id}
                       style={[s.btnPag, metodoPagamento === m.id && s.btnPagAtivo]}
