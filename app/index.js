@@ -11,12 +11,14 @@ import {
   Image,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supabase } from '../lib/supabase';
 import { avisar } from '../lib/avisar';
 import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
 
 export default function LoginScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets(); // Android 15+/SDK 54: tela vai até a borda (edge-to-edge)
   const [modoCadastro, setModoCadastro] = useState(false);
   const [carregando, setCarregando] = useState(false);
 
@@ -160,7 +162,7 @@ export default function LoginScreen() {
 
   if (recuperar) {
     return (
-      <ScrollView contentContainerStyle={styles.container}>
+      <ScrollView contentContainerStyle={[styles.container, { paddingTop: espaco.xl + insets.top, paddingBottom: espaco.xl + insets.bottom }]}>
         <View style={styles.header}>
           <Image source={require('../assets/logo.png')} style={styles.logoImg} />
           <Text style={styles.logo}>SambaFood</Text>
@@ -221,7 +223,7 @@ export default function LoginScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView contentContainerStyle={[styles.container, { paddingTop: espaco.xl + insets.top, paddingBottom: espaco.xl + insets.bottom }]}>
       <View style={styles.header}>
         <Image source={require('../assets/logo.png')} style={styles.logoImg} />
           <Text style={styles.logo}>SambaFood</Text>
