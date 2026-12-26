@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
 import { supabase } from '../lib/supabase';
+import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
 import { avisar, confirmar } from '../lib/avisar';
 
 // Planos Bairro e Parceiro (v19).
@@ -64,7 +65,7 @@ export default function PlanoLoja({ loja, escolhido, onEscolher, onAtualizar }) 
         const marcado = p.id === selecionado;
         return (
           <TouchableOpacity key={p.id} style={[st.opcao, marcado && st.opcaoMarcada]} onPress={() => escolher(p)} disabled={salvando}>
-            <Text style={[st.opNome, marcado && { color: '#EA1D2C' }]}>{marcado ? '● ' : '○ '}{p.nome}</Text>
+            <Text style={[st.opNome, marcado && { color: cores.primaria }]}>{marcado ? '● ' : '○ '}{p.nome}</Text>
             <Text style={st.txt}>{textoPlano(p)}</Text>
           </TouchableOpacity>
         );
@@ -80,11 +81,11 @@ export default function PlanoLoja({ loja, escolhido, onEscolher, onAtualizar }) 
 }
 
 const st = StyleSheet.create({
-  card: { backgroundColor: '#FFF', borderRadius: 12, padding: 16, marginBottom: 14, elevation: 2, borderLeftWidth: 5, borderLeftColor: '#2E7D32' },
-  titulo: { fontSize: 17, fontWeight: 'bold', color: '#222', marginBottom: 4 },
-  plano: { fontSize: 15, fontWeight: 'bold', color: '#333', marginBottom: 4 },
-  txt: { color: '#555', fontSize: 14 },
-  opcao: { borderWidth: 1, borderColor: '#DDD', borderRadius: 10, padding: 12, marginTop: 8 },
-  opcaoMarcada: { borderColor: '#EA1D2C', backgroundColor: '#FFF5F5' },
-  opNome: { fontSize: 16, fontWeight: 'bold', color: '#222', marginBottom: 2 },
+  card: { backgroundColor: cores.superficie, borderRadius: raio.lg, padding: espaco.lg - 2, marginBottom: espaco.md, borderWidth: 1, borderColor: cores.borda, ...sombras.suave, borderLeftWidth: 4, borderLeftColor: cores.sucesso },
+  titulo: { fontSize: fonte.tamanho.lg - 1, fontWeight: fonte.peso.negrito, color: cores.texto, marginBottom: 4 },
+  plano: { fontSize: fonte.tamanho.base, fontWeight: fonte.peso.negrito, color: cores.texto, marginBottom: 4 },
+  txt: { color: cores.textoMedio, fontSize: fonte.tamanho.md, lineHeight: 20 },
+  opcao: { borderWidth: 1.5, borderColor: cores.borda, borderRadius: raio.md, padding: espaco.md, marginTop: espaco.sm, backgroundColor: cores.superficie },
+  opcaoMarcada: { borderColor: cores.primaria, backgroundColor: cores.primariaClara },
+  opNome: { fontSize: fonte.tamanho.base + 1, fontWeight: fonte.peso.negrito, color: cores.texto, marginBottom: 2 },
 });

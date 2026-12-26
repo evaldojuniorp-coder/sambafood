@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, TextInput, Linking, ActivityIndicator, StyleSheet } from 'react-native';
 import { supabase } from '../lib/supabase';
+import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
 import { avisar } from '../lib/avisar';
 import { mensalidadeEmDia } from '../lib/lojas';
 
@@ -90,11 +91,11 @@ export default function MensalidadeLoja({ loja, cobrancaLigada, onAtualizar }) {
 }
 
 const st = StyleSheet.create({
-  card: { backgroundColor: '#FFF', borderRadius: 12, padding: 16, marginBottom: 14, elevation: 2, borderLeftWidth: 5 },
-  titulo: { fontSize: 17, fontWeight: 'bold', color: '#222', marginBottom: 4 },
-  plano: { fontSize: 16, fontWeight: 'bold', color: '#333', marginBottom: 4 },
-  txt: { color: '#555', fontSize: 14 },
-  input: { borderWidth: 1, borderColor: '#DDD', borderRadius: 8, padding: 10, marginTop: 8, fontSize: 14 },
-  btn: { backgroundColor: '#009EE3', borderRadius: 8, padding: 12, alignItems: 'center', marginTop: 10 },
-  btnTxt: { color: '#FFF', fontWeight: 'bold' },
+  card: { backgroundColor: cores.superficie, borderRadius: raio.lg, padding: espaco.lg - 2, marginBottom: espaco.md, borderWidth: 1, borderColor: cores.borda, ...sombras.suave, borderLeftWidth: 4 },
+  titulo: { fontSize: fonte.tamanho.lg - 1, fontWeight: fonte.peso.negrito, color: cores.texto, marginBottom: 4 },
+  plano: { fontSize: fonte.tamanho.base + 1, fontWeight: fonte.peso.negrito, color: cores.texto, marginBottom: 4 },
+  txt: { color: cores.textoMedio, fontSize: fonte.tamanho.md, lineHeight: 20 },
+  input: { borderWidth: 1, borderColor: cores.borda, backgroundColor: cores.superficieAlt, borderRadius: raio.md, padding: espaco.md, marginTop: espaco.sm, fontSize: fonte.tamanho.md, color: cores.texto },
+  btn: { backgroundColor: '#009EE3', borderRadius: raio.pill, paddingVertical: espaco.md + 1, alignItems: 'center', marginTop: espaco.sm + 2 },
+  btnTxt: { color: cores.branco, fontWeight: fonte.peso.negrito },
 });

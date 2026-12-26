@@ -5,6 +5,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
 import { supabase } from '../lib/supabase';
 import { avisar } from '../lib/avisar';
+import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
 
 const NOME = { cliente: 'Cliente', loja: 'Loja', entregador: 'Motoboy' };
 
@@ -62,13 +63,13 @@ export default function ChatPedido({ pedidoId, quem, token, titulo, onVoltar, fe
   return (
     <View>
       {onVoltar && (
-        <TouchableOpacity onPress={onVoltar} style={{ marginBottom: 10 }}>
-          <Text style={{ color: '#EA1D2C', fontWeight: 'bold' }}>← Voltar</Text>
+        <TouchableOpacity onPress={onVoltar} style={s.voltar}>
+          <Text style={s.voltarTxt}>← Voltar</Text>
         </TouchableOpacity>
       )}
       {titulo ? <Text style={s.titulo}>{titulo}</Text> : null}
 
-      {mensagens === null && <ActivityIndicator style={{ marginTop: 20 }} color="#EA1D2C" />}
+      {mensagens === null && <ActivityIndicator style={{ marginTop: 20 }} color={cores.primaria} />}
       {mensagens !== null && mensagens.length === 0 && (
         <Text style={s.vazio}>Nenhuma mensagem ainda. Escreva abaixo.</Text>
       )}
@@ -96,17 +97,19 @@ export default function ChatPedido({ pedidoId, quem, token, titulo, onVoltar, fe
 }
 
 const s = StyleSheet.create({
-  titulo: { fontSize: 16, fontWeight: 'bold', color: '#222', marginBottom: 8 },
-  card: { backgroundColor: '#FFF', borderRadius: 12, padding: 12, marginTop: 8, elevation: 2, alignSelf: 'stretch' },
-  vazio: { textAlign: 'center', color: '#777', marginVertical: 12 },
-  balao: { padding: 12, borderRadius: 12, marginBottom: 8, maxWidth: '85%' },
-  balaoMeu: { backgroundColor: '#FFE5E7', alignSelf: 'flex-end' },
-  balaoOutro: { backgroundColor: '#FFF', alignSelf: 'flex-start' },
-  balaoMoto: { backgroundColor: '#FFF8E1' },
-  autor: { fontWeight: 'bold', fontSize: 12, color: '#444' },
-  msg: { fontSize: 15, color: '#222', marginTop: 2 },
-  hora: { fontSize: 11, color: '#888', marginTop: 4, textAlign: 'right' },
-  input: { backgroundColor: '#F2F2F2', borderRadius: 8, padding: 12, minHeight: 50, fontSize: 15 },
-  btn: { backgroundColor: '#EA1D2C', padding: 13, borderRadius: 10, alignItems: 'center', marginTop: 8 },
-  txtBranco: { color: '#FFF', fontWeight: 'bold', textAlign: 'center' },
+  voltar: { flexDirection: 'row', alignSelf: 'flex-start', paddingVertical: espaco.sm, paddingHorizontal: espaco.md, borderRadius: raio.pill, backgroundColor: cores.superficie, borderWidth: 1, borderColor: cores.borda, marginBottom: espaco.md },
+  voltarTxt: { color: cores.primaria, fontWeight: fonte.peso.negrito },
+  titulo: { fontSize: fonte.tamanho.base + 1, fontWeight: fonte.peso.extra, color: cores.texto, marginBottom: espaco.md },
+  card: { backgroundColor: cores.superficie, borderRadius: raio.lg, padding: espaco.md, marginTop: espaco.sm, borderWidth: 1, borderColor: cores.borda, ...sombras.suave, alignSelf: 'stretch' },
+  vazio: { textAlign: 'center', color: cores.textoSuave, marginVertical: espaco.md },
+  balao: { paddingVertical: espaco.sm + 2, paddingHorizontal: espaco.md, borderRadius: raio.lg, marginBottom: espaco.sm, maxWidth: '85%' },
+  balaoMeu: { backgroundColor: cores.primariaClara, alignSelf: 'flex-end', borderBottomRightRadius: raio.sm / 2 },
+  balaoOutro: { backgroundColor: cores.superficie, alignSelf: 'flex-start', borderWidth: 1, borderColor: cores.borda, borderBottomLeftRadius: raio.sm / 2 },
+  balaoMoto: { backgroundColor: cores.alertaClaro, borderColor: cores.alertaClaro },
+  autor: { fontWeight: fonte.peso.negrito, fontSize: fonte.tamanho.sm, color: cores.textoMedio },
+  msg: { fontSize: fonte.tamanho.base, color: cores.texto, marginTop: 2, lineHeight: 21 },
+  hora: { fontSize: fonte.tamanho.xs, color: cores.textoSuave, marginTop: 4, textAlign: 'right' },
+  input: { backgroundColor: cores.superficieAlt, borderRadius: raio.md, padding: espaco.md, minHeight: 50, fontSize: fonte.tamanho.base, color: cores.texto, borderWidth: 1, borderColor: cores.borda },
+  btn: { backgroundColor: cores.primaria, paddingVertical: espaco.md + 1, borderRadius: raio.pill, alignItems: 'center', marginTop: espaco.sm, ...sombras.suave },
+  txtBranco: { color: cores.branco, fontWeight: fonte.peso.negrito, textAlign: 'center' },
 });

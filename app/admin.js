@@ -9,6 +9,8 @@ import { textoPlano } from '../components/PlanoLoja';
 import { COLUNAS_LOJA, mensalidadeEmDia, DIAS_TOLERANCIA } from '../lib/lojas';
 import { avisar, confirmar } from '../lib/avisar';
 import OcorrenciasAdmin from '../components/OcorrenciasAdmin';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
 
 // Datas no horário de Brasília (UTC-3, sem horário de verão)
 const hojeBR = () => new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
@@ -33,26 +35,27 @@ function planoPorFaturamento(planos, valor) {
 
 // Situação da mensalidade para o admin (mesma lógica de mensalidadeEmDia em lib/lojas.js)
 function situacaoMensalidade(l, cobrancaLigada) {
-  if (!cobrancaLigada) return { texto: 'Cobrança desligada', cor: '#555' };
+  if (!cobrancaLigada) return { texto: 'Cobrança desligada', cor: cores.textoMedio };
   const hoje = hojeBR();
   const status = l.mensalidade_status || 'teste';
   const emDia = mensalidadeEmDia(l, true);
-  if (status === 'cancelada') return { texto: 'Cancelada', cor: '#C62828' };
+  if (status === 'cancelada') return { texto: 'Cancelada', cor: cores.erro };
   if (status === 'teste') {
-    if (!l.teste_ate || l.teste_ate >= hoje) return { texto: l.teste_ate ? `Em teste até ${br(l.teste_ate)}` : 'Em teste', cor: '#1565C0' };
-    return { texto: `Teste acabou há ${diasEntre(l.teste_ate, hoje)} dias (fora do app)`, cor: '#C62828' };
+    if (!l.teste_ate || l.teste_ate >= hoje) return { texto: l.teste_ate ? `Em teste até ${br(l.teste_ate)}` : 'Em teste', cor: cores.info };
+    return { texto: `Teste acabou há ${diasEntre(l.teste_ate, hoje)} dias (fora do app)`, cor: cores.erro };
   }
-  if (!l.mensalidade_paga_ate) return { texto: status === 'ativa' ? 'Em dia' : 'Atrasada', cor: status === 'ativa' ? '#2E7D32' : '#C62828' };
-  if (l.mensalidade_paga_ate >= hoje && status === 'ativa') return { texto: `Em dia até ${br(l.mensalidade_paga_ate)}`, cor: '#2E7D32' };
+  if (!l.mensalidade_paga_ate) return { texto: status === 'ativa' ? 'Em dia' : 'Atrasada', cor: status === 'ativa' ? cores.sucesso : cores.erro };
+  if (l.mensalidade_paga_ate >= hoje && status === 'ativa') return { texto: `Em dia até ${br(l.mensalidade_paga_ate)}`, cor: cores.sucesso };
   const atraso = Math.max(0, diasEntre(l.mensalidade_paga_ate, hoje));
   return {
     texto: `Atrasada ${atraso} ${atraso === 1 ? 'dia' : 'dias'}${emDia ? ` (ainda no app, tolerância de ${DIAS_TOLERANCIA} dias)` : ' (fora do app)'}`,
-    cor: emDia ? '#F57C00' : '#C62828',
+    cor: emDia ? cores.alerta : cores.erro,
   };
 }
 
 export default function AdminScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [carregando, setCarregando] = useState(true);
   const [lojas, setLojas] = useState([]);
   const [cupons, setCupons] = useState([]);
@@ -275,17 +278,17 @@ export default function AdminScreen() {
     carregarDados();
   }
 
-  if (carregando) return <View style={s.centro}><ActivityIndicator size="large" color="#EA1D2C" /></View>;
+  if (carregando) return <View style={s.centro}><ActivityIndicator size="large" color={cores.primaria} /></View>;
 
   return (
-    <ScrollView contentContainerStyle={s.scroll}>
+    <ScrollView style={s.tela} contentContainerStyle={[s.scroll, { paddingBottom: 40 + insets.bottom }]}>
       <OcorrenciasAdmin />
-      <View style={[s.card, { backgroundColor: '#1B5E20' }]}>
-        <Text style={{ color: '#C8E6C9', fontWeight: 'bold' }}>FATURAMENTO DAS LOJAS NO MÊS</Text>
-        <Text style={{ color: '#FFF', fontSize: 32, fontWeight: 'bold', marginTop: 4 }}>
+      <View style={s.destaque}>
+        <Text style={s.destaqueRotulo}>FATURAMENTO DAS LOJAS NO MÊS</Text>
+        <Text style={s.destaqueValor}>
           R$ {fmt(Object.values(faturamento).reduce((a, f) => a + f.mes, 0))}
         </Text>
-        <Text style={{ color: '#C8E6C9', marginTop: 4 }}>
+        <Text style={s.destaqueSub}>
           Mês passado: R$ {fmt(Object.values(faturamento).reduce((a, f) => a + f.anterior, 0))} • pedidos entregues
         </Text>
       </View>
@@ -333,15 +336,15 @@ export default function AdminScreen() {
       ) : repasses.map((r) => (
         <View key={r.loja_id} style={s.card}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={s.titulo}>{r.nome}</Text>
-            <Text style={{ fontWeight: 'bold', color: r.saldo > 0 ? '#C62828' : r.saldo < 0 ? '#2E7D32' : '#555' }}>
+            <Text style={[s.titulo, { flex: 1 }]}>{r.nome}</Text>
+            <Text style={{ fontWeight: fonte.peso.extra, color: r.saldo > 0 ? cores.erro : r.saldo < 0 ? cores.sucesso : cores.textoMedio }}>
               {r.saldo > 0 ? `Você paga R$ ${fmt(r.saldo)}` : r.saldo < 0 ? `A loja te paga R$ ${fmt(Math.abs(r.saldo))}` : 'Tudo acertado'}
             </Text>
           </View>
           {r.dias.length === 0 ? (
             <Text style={s.txt}>Sem pedidos entregues nos últimos 7 dias.</Text>
           ) : r.dias.map((d) => (
-            <View key={d.dia} style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
+            <View key={d.dia} style={s.linhaDia}>
               <Text style={s.txt}>{br(d.dia)} • {d.pedidos} pedido(s)</Text>
               <Text style={s.txt}>
                 cupons R$ {fmt(d.cupons)} • comissão R$ {fmt(d.comissao)} • saldo R$ {fmt(d.saldo)}
@@ -358,8 +361,8 @@ export default function AdminScreen() {
           <Text style={s.txt}>{c.loja_id ? `Cupom da loja ${c.lojas?.nome || ''} (a loja paga)` : 'Cupom do SambaFood (você paga)'}</Text>
           <Text style={s.txt}>Pedido mínimo R$ {Number(c.pedido_minimo).toFixed(2)} • Usado R$ {Number(c.verba_utilizada).toFixed(2)} / R$ {Number(c.limite_verba).toFixed(2)}</Text>
           {c.ativo && (
-            <TouchableOpacity style={[s.btnZerar, { backgroundColor: '#C62828', marginTop: 8 }]} onPress={() => cancelarCupom(c)}>
-              <Text style={s.txtBranco}>Cancelar cupom</Text>
+            <TouchableOpacity style={[s.btnContorno, { marginTop: espaco.sm, alignSelf: 'flex-start' }]} onPress={() => cancelarCupom(c)}>
+              <Text style={s.txtContorno}>Cancelar cupom</Text>
             </TouchableOpacity>
           )}
         </View>
@@ -377,21 +380,21 @@ export default function AdminScreen() {
               const proximo = l.plano_proximo ? planos.find((p) => p.id === l.plano_proximo) : null;
               return (
                 <View style={s.boxMensal}>
-                  <Text style={s.txt}>Faturamento do mês: <Text style={{ fontWeight: 'bold', color: '#222' }}>R$ {fmt(f.mes)}</Text></Text>
+                  <Text style={s.txt}>Faturamento do mês: <Text style={{ fontWeight: fonte.peso.negrito, color: cores.texto }}>R$ {fmt(f.mes)}</Text></Text>
                   <Text style={s.txt}>Mês passado: R$ {fmt(f.anterior)}</Text>
                   <Text style={[s.txt, { marginTop: 4 }]}>
-                    Plano: <Text style={{ fontWeight: 'bold', color: '#222' }}>{plano ? `${plano.nome} (${textoPlano(plano)})` : (l.plano_id || '—')}</Text>
+                    Plano: <Text style={{ fontWeight: fonte.peso.negrito, color: cores.texto }}>{plano ? `${plano.nome} (${textoPlano(plano)})` : (l.plano_id || '—')}</Text>
                   </Text>
                   {proximo && proximo.id !== l.plano_id && (
-                    <Text style={[s.txt, { fontSize: 12, color: '#F57C00' }]}>Muda para {proximo.nome} no dia 1.</Text>
+                    <Text style={[s.txt, { fontSize: fonte.tamanho.sm, color: cores.alerta }]}>Muda para {proximo.nome} no dia 1.</Text>
                   )}
                 </View>
               );
             })()}
             <Text style={s.txt}>Mercado Pago: {l.mp_conectado ? 'Conectado' : 'Não conectado'}</Text>
-            {!l.ativa && <Text style={[s.txt, { color: '#C62828', fontWeight: 'bold' }]}>Removida do app</Text>}
-            {l.entrega_bloqueada && <Text style={[s.txt, { color: '#C62828', fontWeight: 'bold' }]}>Pagamento na entrega bloqueado</Text>}
-            <Text style={{ fontSize: 18, fontWeight: 'bold', color: saldo > 0 ? '#C62828' : saldo < 0 ? '#2E7D32' : '#555', marginVertical: 6 }}>
+            {!l.ativa && <Text style={[s.selo, { color: cores.erro, backgroundColor: cores.primariaClara }]}>Removida do app</Text>}
+            {l.entrega_bloqueada && <Text style={[s.selo, { color: cores.erro, backgroundColor: cores.primariaClara }]}>Pagamento na entrega bloqueado</Text>}
+            <Text style={{ fontSize: fonte.tamanho.lg + 1, fontWeight: fonte.peso.extra, color: saldo > 0 ? cores.erro : saldo < 0 ? cores.sucesso : cores.textoMedio, marginVertical: espaco.sm - 2 }}>
               {saldo > 0 ? `Você paga R$ ${saldo.toFixed(2)} à loja` : saldo < 0 ? `A loja te paga R$ ${Math.abs(saldo).toFixed(2)}` : 'Tudo acertado'}
             </Text>
             <Text style={s.txt}>{saldo > 0 ? 'Cupons do SambaFood usados nos pedidos dela.' : saldo < 0 ? 'Comissão dos pedidos pagos na entrega e mensalidade do Parceiro (abatida sozinha nas vendas online).' : ''}</Text>
@@ -401,10 +404,10 @@ export default function AdminScreen() {
               </TouchableOpacity>
             )}
             <View style={[s.rowGap, { marginTop: 8 }]}>
-              <TouchableOpacity style={[s.btnZerar, { flex: 1, backgroundColor: l.entrega_bloqueada ? '#2E7D32' : '#E65100' }]} onPress={() => trocarEntrega(l)}>
+              <TouchableOpacity style={[s.btnZerar, { flex: 1, backgroundColor: l.entrega_bloqueada ? cores.sucesso : cores.alerta }]} onPress={() => trocarEntrega(l)}>
                 <Text style={s.txtBranco}>{l.entrega_bloqueada ? 'Liberar pagar na entrega' : 'Bloquear pagar na entrega'}</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[s.btnZerar, { flex: 1, backgroundColor: l.ativa ? '#C62828' : '#2E7D32' }]} onPress={() => trocarAtiva(l)}>
+              <TouchableOpacity style={[s.btnZerar, { flex: 1, backgroundColor: l.ativa ? cores.erro : cores.sucesso }]} onPress={() => trocarAtiva(l)}>
                 <Text style={s.txtBranco}>{l.ativa ? 'Remover loja' : 'Trazer loja de volta'}</Text>
               </TouchableOpacity>
             </View>
@@ -413,24 +416,33 @@ export default function AdminScreen() {
       })}
 
       <TouchableOpacity style={s.btnSair} onPress={() => supabase.auth.signOut().then(() => router.replace('/'))}>
-        <Text style={{ color: '#C62828', fontWeight: 'bold' }}>Sair do Painel Admin</Text>
+        <Text style={{ color: cores.erro, fontWeight: fonte.peso.negrito }}>Sair do Painel Admin</Text>
       </TouchableOpacity>
     </ScrollView>
   );
 }
 
 const s = StyleSheet.create({
-  centro: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  scroll: { padding: 16, paddingBottom: 40, backgroundColor: '#F5F5F5' },
-  card: { backgroundColor: '#FFF', borderRadius: 12, padding: 16, marginBottom: 12, elevation: 2 },
-  secao: { fontSize: 18, fontWeight: 'bold', color: '#333', marginVertical: 8 },
-  titulo: { fontSize: 16, fontWeight: 'bold', color: '#222', marginBottom: 6 },
-  txt: { color: '#555', fontSize: 14 },
-  rowGap: { flexDirection: 'row', gap: 10 },
-  input: { backgroundColor: '#F2F2F2', borderRadius: 8, padding: 12, marginBottom: 10 },
-  btnPrincipal: { backgroundColor: '#EA1D2C', padding: 14, borderRadius: 10, alignItems: 'center' },
-  btnZerar: { backgroundColor: '#333', padding: 12, borderRadius: 8, alignItems: 'center' },
-  txtBranco: { color: '#FFF', fontWeight: 'bold' },
-  btnSair: { padding: 16, alignItems: 'center' },
-  boxMensal: { backgroundColor: '#F7F9FC', borderRadius: 8, padding: 10, marginBottom: 8 },
+  tela: { flex: 1, backgroundColor: cores.fundo },
+  centro: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: cores.fundo },
+  scroll: { padding: espaco.lg, paddingBottom: 40, width: '100%', maxWidth: 860, alignSelf: 'center' },
+  card: { backgroundColor: cores.superficie, borderRadius: raio.lg, padding: espaco.lg - 2, marginBottom: espaco.md, borderWidth: 1, borderColor: cores.borda, ...sombras.suave },
+  destaque: { backgroundColor: cores.sucessoEscuro, borderRadius: raio.xl, padding: espaco.xl, marginBottom: espaco.md, ...sombras.media },
+  destaqueRotulo: { color: '#C8E6C9', fontWeight: fonte.peso.extra, fontSize: fonte.tamanho.sm, letterSpacing: 0.6 },
+  destaqueValor: { color: cores.branco, fontSize: fonte.tamanho.titulo + 4, fontWeight: fonte.peso.extra, marginTop: espaco.xs, letterSpacing: -0.5 },
+  destaqueSub: { color: '#C8E6C9', marginTop: espaco.xs, fontSize: fonte.tamanho.md },
+  secao: { fontSize: fonte.tamanho.xl - 1, fontWeight: fonte.peso.extra, color: cores.texto, marginTop: espaco.md, marginBottom: espaco.md, letterSpacing: -0.2 },
+  titulo: { fontSize: fonte.tamanho.lg - 1, fontWeight: fonte.peso.negrito, color: cores.texto, marginBottom: espaco.sm - 2 },
+  txt: { color: cores.textoMedio, fontSize: fonte.tamanho.md, lineHeight: 20 },
+  selo: { alignSelf: 'flex-start', paddingHorizontal: espaco.sm + 2, paddingVertical: 4, borderRadius: raio.pill, overflow: 'hidden', fontWeight: fonte.peso.extra, fontSize: fonte.tamanho.xs, marginTop: espaco.xs },
+  linhaDia: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: espaco.sm, marginTop: espaco.xs, paddingTop: espaco.xs, borderTopWidth: 1, borderTopColor: cores.borda },
+  rowGap: { flexDirection: 'row', gap: espaco.sm },
+  input: { minWidth: 0, backgroundColor: cores.superficieAlt, borderRadius: raio.md, paddingVertical: espaco.md + 1, paddingHorizontal: espaco.lg - 2, marginBottom: espaco.sm + 2, fontSize: fonte.tamanho.base, color: cores.texto, borderWidth: 1, borderColor: cores.borda },
+  btnPrincipal: { backgroundColor: cores.primaria, paddingVertical: espaco.lg, borderRadius: raio.pill, alignItems: 'center', ...sombras.suave },
+  btnZerar: { backgroundColor: cores.escuro, paddingVertical: espaco.md + 1, paddingHorizontal: espaco.md, borderRadius: raio.pill, alignItems: 'center' },
+  btnContorno: { paddingVertical: espaco.sm, paddingHorizontal: espaco.md, borderRadius: raio.pill, borderWidth: 1, borderColor: cores.erro, backgroundColor: cores.superficie },
+  txtContorno: { color: cores.erro, fontWeight: fonte.peso.negrito, fontSize: fonte.tamanho.sm + 1 },
+  txtBranco: { color: cores.branco, fontWeight: fonte.peso.negrito, textAlign: 'center' },
+  btnSair: { padding: espaco.lg, alignItems: 'center' },
+  boxMensal: { backgroundColor: cores.superficieAlt, borderRadius: raio.md, padding: espaco.md, marginBottom: espaco.sm, borderWidth: 1, borderColor: cores.borda },
 });
