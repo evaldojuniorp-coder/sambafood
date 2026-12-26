@@ -62,7 +62,7 @@ export default function OcorrenciasAdmin() {
               <Text style={[s.selo, { backgroundColor: COR_STATUS[r.status] || cores.info }]}>{STATUS[r.status]}</Text>
             </View>
             <Text style={s.txt}>
-              {r.cliente_nome || 'Cliente'} {r.cliente_revisar ? '🚩 REVISAR' : ''} • {reais(r.total_cliente)} • {r.pago_online ? 'app' : 'na entrega'} • {new Date(r.criado_em).toLocaleDateString('pt-BR')}
+              {r.cliente_nome || 'Cliente'} {r.cliente_revisar ? 'REVISAR' : ''} • {reais(r.total_cliente)} • {r.pago_online ? 'app' : 'na entrega'} • {new Date(r.criado_em).toLocaleDateString('pt-BR')}
             </Text>
             {r.escalada_motivo ? <Text style={[s.txt, { color: '#6A1B9A' }]}>Por quê: {r.escalada_motivo}</Text> : null}
           </TouchableOpacity>

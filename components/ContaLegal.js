@@ -31,7 +31,7 @@ export default function ContaLegal({ lojista = false, antesDeSair }) {
 
   return (
     <View style={s.card}>
-      <Text style={s.titulo}>📄 Privacidade e conta</Text>
+      <Text style={s.titulo}>Privacidade e conta</Text>
       <TouchableOpacity onPress={() => Linking.openURL(`${SITE_SAMBAFOOD}/privacidade.html`)}>
         <Text style={s.link}>Política de Privacidade</Text>
       </TouchableOpacity>

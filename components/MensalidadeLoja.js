@@ -23,8 +23,8 @@ export default function MensalidadeLoja({ loja, cobrancaLigada, onAtualizar }) {
   if (!cobrancaLigada) {
     return (
       <View style={[st.card, { borderLeftColor: '#2E7D32' }]}>
-        <Text style={st.titulo}>📣 Mensalidade SambaFood</Text>
-        <Text style={[st.txt, { color: '#2E7D32', fontWeight: 'bold' }]}>🎉 Grátis por enquanto. Você não paga nada para usar o app.</Text>
+        <Text style={st.titulo}>Mensalidade SambaFood</Text>
+        <Text style={[st.txt, { color: '#2E7D32', fontWeight: 'bold' }]}>Grátis por enquanto. Você não paga nada para usar o app.</Text>
         <Text style={[st.txt, { marginTop: 6 }]}>Quando a mensalidade começar, você vai ter 30 dias para assinar, sem sair do app.</Text>
       </View>
     );
@@ -56,7 +56,7 @@ export default function MensalidadeLoja({ loja, cobrancaLigada, onAtualizar }) {
 
   return (
     <View style={[st.card, { borderLeftColor: cor }]}>
-      <Text style={st.titulo}>📣 Mensalidade SambaFood</Text>
+      <Text style={st.titulo}>Mensalidade SambaFood</Text>
       {plano && <Text style={st.plano}>Plano {plano.nome}: R$ {fmt(plano.preco)}/mês</Text>}
       <Text style={[st.txt, { color: cor, fontWeight: 'bold' }]}>{situacao}</Text>
 
@@ -76,7 +76,7 @@ export default function MensalidadeLoja({ loja, cobrancaLigada, onAtualizar }) {
             onChangeText={setEmailMp}
           />
           <TouchableOpacity style={st.btn} onPress={assinar} disabled={abrindo}>
-            {abrindo ? <ActivityIndicator color="#FFF" /> : <Text style={st.btnTxt}>💳 Assinar pelo Mercado Pago</Text>}
+            {abrindo ? <ActivityIndicator color="#FFF" /> : <Text style={st.btnTxt}>Assinar pelo Mercado Pago</Text>}
           </TouchableOpacity>
         </>
       )}

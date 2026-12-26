@@ -19,6 +19,9 @@ import PlanoLoja from '../components/PlanoLoja';
 import ExtratoLoja from '../components/ExtratoLoja';
 import ContaLegal from '../components/ContaLegal';
 import GruposOpcoes from '../components/GruposOpcoes';
+import AcertoLoja from '../components/AcertoLoja';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+
 import { EMAIL_SUPORTE } from '../lib/contato';
 import { COLUNAS_LOJA, LINK_ENTREGADOR, textoAdicionais, SETORES_SUGERIDOS, CATEGORIAS_LOJA, MAX_CATEGORIAS, iconeCategoria, FORMAS_ENTREGA, BANDEIRAS_CARTAO, VALES_REFEICAO, textoPagEntrega } from '../lib/lojas';
 import { linkDaLoja } from '../lib/links';
@@ -144,7 +147,7 @@ export default function LojistaScreen() {
     if (error || !token) return avisar('Não deu para trocar', error?.message || 'Tente de novo.');
     carregarPedidos(loja.id);
     if (p.status === 'saiu_entrega') enviarParaMotoboy({ ...p, token_entregador: token });
-    else avisar('Motoboy trocado', 'Quando o pedido sair, toque em "📲 Motoboy" para mandar ao novo motoboy.');
+    else avisar('Motoboy trocado', 'Quando o pedido sair, toque em "Motoboy" para mandar ao novo motoboy.');
   }
 
   async function iniciar() {
@@ -227,7 +230,7 @@ export default function LojistaScreen() {
       (ev) => {
         const quem = ev.new?.autor_tipo;
         carregarConversas(lojaId);
-        if (quem && quem !== 'loja') avisar(quem === 'entregador' ? '💬 Mensagem do motoboy' : '💬 Mensagem do cliente', ev.new.texto || '');
+        if (quem && quem !== 'loja') avisar(quem === 'entregador' ? 'Mensagem do motoboy' : 'Mensagem do cliente', ev.new.texto || '');
       }
     ).subscribe();
   }
@@ -457,23 +460,23 @@ export default function LojistaScreen() {
       return l;
     }).join('\n');
     const pagamento = p.metodo_pagamento === 'entrega'
-      ? `💰 *COBRAR DO CLIENTE: R$ ${Number(p.total_cliente).toFixed(2)}*\n${textoPagEntrega(p)}${['credito', 'debito', 'vale'].includes(p.pag_entrega_forma) ? ' (levar a maquininha)' : ''}`
-      : '✅ *JÁ PAGO NO APP* — não cobrar nada';
+      ? `*COBRAR DO CLIENTE: R$ ${Number(p.total_cliente).toFixed(2)}*\n${textoPagEntrega(p)}${['credito', 'debito', 'vale'].includes(p.pag_entrega_forma) ? ' (levar a maquininha)' : ''}`
+      : '*JÁ PAGO NO APP* — não cobrar nada';
     const msg = [
-      `🛵 *ENTREGA — ${loja.nome}*`,
-      `🧾 Pedido *#${p.id.slice(0, 6).toUpperCase()}*`,
+      `*ENTREGA — ${loja.nome}*`,
+      `Pedido *#${p.id.slice(0, 6).toUpperCase()}*`,
       '',
-      `👤 Cliente: *${p.perfis?.nome || '—'}*`,
-      `📍 Endereço: ${p.endereco_entrega}`,
-      `🗺️ Rota no mapa: ${rota}`,
+      `Cliente: *${p.perfis?.nome || '—'}*`,
+      `Endereço: ${p.endereco_entrega}`,
+      `Rota no mapa: ${rota}`,
       '',
-      '📦 *Itens (confira antes de sair):*',
+      '*Itens (confira antes de sair):*',
       itens || '—',
       '',
       pagamento,
       '',
       'Na entrega, confirme o nome do cliente e o número do pedido.',
-      `📡 Rastreio ao vivo e mensagens para o cliente: ${rastreio}`,
+      `Rastreio ao vivo e mensagens para o cliente: ${rastreio}`,
       'Não achou o endereço? Abra o link acima e toque em "Mensagem para o cliente".',
     ].filter((l) => l !== null).join('\n');
     Linking.openURL(`https://wa.me/?text=${encodeURIComponent(msg)}`);
@@ -513,7 +516,7 @@ export default function LojistaScreen() {
       </View>
       {pendentes.length > 0 && (aba !== 'pedidos' || chatPedido) && (
         <TouchableOpacity style={s.faixaPendente} onPress={() => { setAba('pedidos'); setChatPedido(null); setConversaAberta(null); }}>
-          <Text style={s.faixaPendenteTxt}>🔔 {pendentes.length === 1 ? '1 pedido esperando aceite' : `${pendentes.length} pedidos esperando aceite`}. Toque para ver.</Text>
+          <Text style={s.faixaPendenteTxt}>{pendentes.length === 1 ? '1 pedido esperando aceite' : `${pendentes.length} pedidos esperando aceite`}. Toque para ver.</Text>
         </TouchableOpacity>
       )}
 
@@ -529,12 +532,12 @@ export default function LojistaScreen() {
         {aba === 'pedidos' && !chatPedido && loja && <OcorrenciasLoja loja={loja} />}
         {aba === 'pedidos' && !chatPedido && loja && (
           <View style={s.card}>
-            <Text style={s.titulo}>🕒 Movimento agora</Text>
+            <Text style={s.titulo}>Movimento agora</Text>
             {pausadaAte ? (
               <View style={[s.boxItens, { backgroundColor: '#FFF3E0', marginTop: 6 }]}>
-                <Text style={[s.txt, { fontWeight: 'bold', color: '#E65100', marginTop: 0 }]}>⏸️ Pausada até {String(pausadaAte.getHours()).padStart(2, '0')}:{String(pausadaAte.getMinutes()).padStart(2, '0')}. Clientes não conseguem pedir agora.</Text>
+                <Text style={[s.txt, { fontWeight: 'bold', color: '#E65100', marginTop: 0 }]}>Pausada até {String(pausadaAte.getHours()).padStart(2, '0')}:{String(pausadaAte.getMinutes()).padStart(2, '0')}. Clientes não conseguem pedir agora.</Text>
                 <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#2E7D32', marginTop: 8 }]} onPress={() => pausar(0)}>
-                  <Text style={s.txtBranco}>▶️ Voltar a receber pedidos</Text>
+                  <Text style={s.txtBranco}>Voltar a receber pedidos</Text>
                 </TouchableOpacity>
               </View>
             ) : (
@@ -543,7 +546,7 @@ export default function LojistaScreen() {
                 <View style={s.rowGap}>
                   {PAUSAS.map(([m, rotulo]) => (
                     <TouchableOpacity key={m} style={[s.btnTipo, { borderColor: '#E65100' }]} onPress={() => pausar(m)}>
-                      <Text style={[s.txtEscuro, { color: '#E65100' }]}>⏸️ {rotulo}</Text>
+                      <Text style={[s.txtEscuro, { color: '#E65100' }]}>{rotulo}</Text>
                     </TouchableOpacity>
                   ))}
                 </View>
@@ -575,28 +578,31 @@ export default function LojistaScreen() {
               </View>
               {p.status === 'pendente' && (
                 <Text style={[s.txt, { fontWeight: 'bold', color: '#C62828' }]}>
-                  ⏰ {minutosRestantes(p) > 0 ? `Aceite em até ${minutosRestantes(p)} min ou o pedido cancela sozinho.` : 'Prazo de aceite acabando. Aceite agora.'}
+                  {minutosRestantes(p) > 0 ? `Aceite em até ${minutosRestantes(p)} min ou o pedido cancela sozinho.` : 'Prazo de aceite acabando. Aceite agora.'}
                 </Text>
               )}
-              <Text style={s.txt}>👤 {p.perfis?.nome}</Text>
+              <Text style={s.txt}>{p.perfis?.nome}</Text>
               <View style={s.rowGap}>
                 <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#F57C00' }]} onPress={() => setChatPedido(p)}>
-                  <Text style={s.txtBranco}>💬 Mensagem ao cliente</Text>
+                  <Text style={s.txtBranco}>Mensagem ao cliente</Text>
                 </TouchableOpacity>
               </View>
               {p.tipo_entrega === 'retirada'
-                ? <Text style={[s.txt, { fontWeight: 'bold', color: '#1E88E5' }]}>🏃 CLIENTE VEM BUSCAR NA LOJA</Text>
-                : <Text style={s.txt}>📍 {p.endereco_entrega}</Text>}
-              <Text style={s.txt}>💳 {p.metodo_pagamento === 'entrega' ? (p.tipo_entrega === 'retirada' ? 'Paga na Retirada' : 'Na Entrega') : 'Pago Online'} | Total: R$ {Number(p.total_cliente).toFixed(2)}</Text>
-              {p.metodo_pagamento === 'entrega' && <Text style={[s.txt, { fontWeight: 'bold' }]}>➡️ {textoPagEntrega(p)}</Text>}
-              <Text style={s.verde}>✅ Seu ganho líquido: R$ {Number(p.repasse_lojista).toFixed(2)}</Text>
-              {p.nota ? <Text style={s.txt}>Nota do cliente: {'⭐'.repeat(p.nota)}{p.comentario_nota ? ` — "${p.comentario_nota}"` : ''}</Text> : null}
+                ? <Text style={[s.txt, { fontWeight: 'bold', color: '#1E88E5' }]}>CLIENTE VEM BUSCAR NA LOJA</Text>
+                : <Text style={s.txt}>{p.endereco_entrega}</Text>}
+              <Text style={s.txt}>{p.metodo_pagamento === 'entrega' ? (p.tipo_entrega === 'retirada' ? 'Paga na Retirada' : 'Na Entrega') : 'Pago Online'} | Total: R$ {Number(p.total_cliente).toFixed(2)}</Text>
+              {p.metodo_pagamento === 'entrega' && <Text style={[s.txt, { fontWeight: 'bold' }]}>{textoPagEntrega(p)}</Text>}
+              <Text style={s.verde}>Seu ganho líquido: R$ {Number(p.repasse_lojista).toFixed(2)}</Text>
+              {Number(p.abatimento_divida) > 0 && p.metodo_pagamento !== 'entrega' && (
+                <Text style={s.txt}>Abatido neste pedido (comissão pendente de entregas): R$ {Number(p.abatimento_divida).toFixed(2)}. Entra R$ {(Number(p.repasse_lojista) - Number(p.abatimento_divida)).toFixed(2)} no Mercado Pago, menos a taxa dele.</Text>
+              )}
+              {p.nota ? <Text style={s.txt}>Nota do cliente: {''.repeat(p.nota)}{p.comentario_nota ? ` — "${p.comentario_nota}"` : ''}</Text> : null}
               <View style={s.boxItens}>
                 {p.pedido_itens?.map((i) => (
                   <View key={i.id}>
                     <Text style={s.txt}>{i.quantidade}x {i.nome_produto} (R$ {Number(i.preco_unitario).toFixed(2)})</Text>
                     {(i.adicionais || []).length > 0 && <Text style={[s.txt, { marginTop: 0 }]}>   + {textoAdicionais(i.adicionais)}</Text>}
-                    {i.observacao ? <Text style={[s.txt, { marginTop: 0, fontWeight: 'bold', color: '#C62828' }]}>   📝 {i.observacao}</Text> : null}
+                    {i.observacao ? <Text style={[s.txt, { marginTop: 0, fontWeight: 'bold', color: '#C62828' }]}>   {i.observacao}</Text> : null}
                   </View>
                 ))}
               </View>
@@ -633,12 +639,12 @@ export default function LojistaScreen() {
                   <>
                     {p.tipo_entrega !== 'retirada' && (
                       <TouchableOpacity style={[s.btnAcao, { backgroundColor: '#25D366' }]} onPress={() => enviarParaMotoboy(p)}>
-                        <Text style={s.txtBranco}>📲 Motoboy</Text>
+                        <Text style={s.txtBranco}>Motoboy</Text>
                       </TouchableOpacity>
                     )}
                     {p.tipo_entrega !== 'retirada' && (
                       <TouchableOpacity style={[s.btnAcao, { backgroundColor: '#6D4C41' }]} onPress={() => trocarMotoboy(p)}>
-                        <Text style={s.txtBranco}>🔄 Trocar motoboy</Text>
+                        <Text style={s.txtBranco}>Trocar motoboy</Text>
                       </TouchableOpacity>
                     )}
                     {p.tipo_entrega === 'retirada' ? (
@@ -662,7 +668,7 @@ export default function LojistaScreen() {
           !loja ? <Text style={s.aviso}>Cadastre sua loja primeiro.</Text> : (
             <>
               <View style={s.card}>
-                <Text style={s.titulo}>🎟️ Criar cupom da sua loja</Text>
+                <Text style={s.titulo}>Criar cupom da sua loja</Text>
                 <Text style={s.txt}>O desconto sai do seu ganho. O cupom aparece na sua loja e na tela inicial do app.</Text>
                 <TextInput style={s.input} placeholder="Código (ex.: PIZZA5)" autoCapitalize="characters" value={cupCodigo} onChangeText={setCupCodigo} />
                 <View style={s.rowGap}>
@@ -710,7 +716,7 @@ export default function LojistaScreen() {
                 conversas.map((c) => (
                   <TouchableOpacity key={c.id} style={s.card} onPress={() => setConversaAberta(c)}>
                     <View style={s.rowBetween}>
-                      <Text style={s.titulo}>👤 {c.perfis?.nome || 'Cliente'}</Text>
+                      <Text style={s.titulo}>{c.perfis?.nome || 'Cliente'}</Text>
                       {c.responder ? <Text style={s.badge}>RESPONDER</Text> : null}
                     </View>
                     <Text style={s.txt}>Pedido #{c.id.slice(0, 6).toUpperCase()} • {new Date(c.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</Text>
@@ -750,7 +756,7 @@ export default function LojistaScreen() {
                   {prodImagem ? <Image source={{ uri: prodImagem }} style={s.fotoForm} /> : <View style={[s.fotoForm, s.fotoVazia]}><Text style={s.txt}>Sem foto</Text></View>}
                   <View style={{ flex: 1, gap: 8 }}>
                     <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#1E88E5', alignItems: 'center' }]} onPress={() => escolherImagem()}>
-                      <Text style={s.txtBranco}>{prodImagem ? '🖼️ Trocar Foto' : '🖼️ Adicionar Foto'}</Text>
+                      <Text style={s.txtBranco}>{prodImagem ? 'Trocar Foto' : 'Adicionar Foto'}</Text>
                     </TouchableOpacity>
                     {prodImagem && (
                       <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#999', alignItems: 'center' }]} onPress={() => setProdImagem(null)}>
@@ -795,7 +801,7 @@ export default function LojistaScreen() {
                     </TouchableOpacity>
                   </View>
                   <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#6A1B9A', marginTop: 8, alignSelf: 'flex-start' }]} onPress={() => setProdOpcoesAberto(prodOpcoesAberto === prod.id ? null : prod.id)}>
-                    <Text style={s.txtBranco}>⚙️ Opções do produto (escolhas, acompanhamentos, tamanhos)</Text>
+                    <Text style={s.txtBranco}>Opções do produto (escolhas, acompanhamentos, tamanhos)</Text>
                   </TouchableOpacity>
                   {prodOpcoesAberto === prod.id && <GruposOpcoes produto={prod} lojaId={loja.id} onMudou={() => carregarProdutos(loja.id)} />}
                   {prodAdicionaisAberto === prod.id && (
@@ -821,60 +827,21 @@ export default function LojistaScreen() {
 
         {aba === 'config' && (
           <>
-            {loja && (
-              <View style={[s.card, { borderLeftWidth: 5, borderLeftColor: Number(loja.saldo_carteira) < 0 ? '#C62828' : '#2E7D32' }]}>
-                <Text style={s.titulo}>
-                  {Number(loja.saldo_carteira) < 0
-                    ? '💰 A pagar ao SambaFood (pendente)'
-                    : Number(loja.saldo_carteira) > 0
-                    ? '💰 A receber do SambaFood (pendente)'
-                    : '💰 Acerto com o SambaFood'}
-                </Text>
-                <Text style={s.saldo}>R$ {Math.abs(Number(loja.saldo_carteira) || 0).toFixed(2)}</Text>
-                <Text style={s.txt}>
-                  {Number(loja.saldo_carteira) < 0
-                    ? 'Comissão dos pedidos pagos na entrega e mensalidade do plano Parceiro.'
-                    : Number(loja.saldo_carteira) > 0
-                    ? 'Cupons do SambaFood usados nos seus pedidos.'
-                    : 'Tudo acertado.'}
-                </Text>
-                {Number(loja.saldo_carteira) < 0 && (
-                  <Text style={[s.txt, { marginTop: 6, fontWeight: 'bold', color: '#333' }]}>
-                    Não precisa fazer nada: esse valor é abatido sozinho nas suas próximas vendas pelo app (Pix ou cartão), até {String(Number(configApp?.abatimento_divida_perc ?? 30)).replace('.', ',')}% do que você recebe em cada venda. Só sai o que você deve. Se preferir, acerte tudo de uma vez por Pix.
-                  </Text>
-                )}
-                <Text style={[s.txt, { marginTop: 6 }]}>
-                  O acerto por Pix já desconta uma coisa da outra: paga-se só a diferença.
-                </Text>
-                <Text style={[s.txt, { marginTop: 6 }]}>
-                  Vendas pagas pelo app (Pix ou cartão) caem na hora na sua conta Mercado Pago.
-                </Text>
-                {acertosLoja.length > 0 && (
-                  <View style={{ marginTop: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#eee' }}>
-                    <Text style={[s.txt, { fontWeight: 'bold', color: '#222' }]}>Últimos acertos</Text>
-                    {acertosLoja.map((a) => (
-                      <Text key={a.criado_em} style={s.txt}>
-                        {dataBR(a.criado_em)} • {Number(a.valor) >= 0 ? `recebido R$ ${fmt(Math.abs(Number(a.valor)))}` : `pago R$ ${fmt(Math.abs(Number(a.valor)))}`}
-                      </Text>
-                    ))}
-                  </View>
-                )}
-              </View>
-            )}
+            {loja && <AcertoLoja loja={loja} configApp={configApp} acertos={acertosLoja} onMudou={() => carregarLoja(userId)} />}
 
             {loja && <PlanoLoja loja={loja} onAtualizar={() => carregarLoja(userId)} />}
 
             {loja && (
               <View style={[s.card, { borderLeftWidth: 5, borderLeftColor: '#EA1D2C' }]}>
-                <Text style={s.titulo}>🔗 Link da sua loja</Text>
+                <Text style={s.titulo}>Link da sua loja</Text>
                 <Text style={s.txt}>Mande no WhatsApp, no Instagram e no status. Quem toca abre o SambaFood direto no seu cardápio.</Text>
                 <Text selectable style={[s.txt, { marginTop: 8, color: '#1E88E5', fontWeight: 'bold' }]}>{linkDaLoja(loja.id)}</Text>
                 <View style={[s.rowGap, { marginTop: 10 }]}>
                   <TouchableOpacity style={[s.btnPeq, { flex: 1, alignItems: 'center', paddingVertical: 12, backgroundColor: '#25D366' }]} onPress={() => compartilhar(`Peça na ${loja.nome} pelo SambaFood: ${linkDaLoja(loja.id)}`)}>
-                    <Text style={s.txtBranco}>📤 Compartilhar link</Text>
+                    <Text style={s.txtBranco}>Compartilhar link</Text>
                   </TouchableOpacity>
                   <TouchableOpacity style={[s.btnPeq, { flex: 1, alignItems: 'center', paddingVertical: 12, backgroundColor: '#333' }]} onPress={() => { copiar(linkDaLoja(loja.id)); avisar('Link copiado!', 'Cole no WhatsApp, no Instagram ou onde quiser.'); }}>
-                    <Text style={s.txtBranco}>📋 Copiar link</Text>
+                    <Text style={s.txtBranco}>Copiar link</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -885,15 +852,15 @@ export default function LojistaScreen() {
             {!loja && <PlanoLoja escolhido={planoCadastro} onEscolher={setPlanoCadastro} />}
 
             <View style={s.card}>
-              <Text style={s.titulo}>🏪 Dados da Loja</Text>
+              <Text style={s.titulo}>Dados da Loja</Text>
               {loja ? (
                 <View style={{ backgroundColor: '#F7F7F7', borderRadius: 8, padding: 10, marginBottom: 12 }}>
                   <View style={s.rowBetween}>
-                    <Text style={[s.txt, { fontWeight: 'bold', flex: 1 }]}>🛵 Oferecer entrega</Text>
+                    <Text style={[s.txt, { fontWeight: 'bold', flex: 1 }]}>Oferecer entrega</Text>
                     <Switch value={aceitaEntrega} onValueChange={(v) => mudarAtendimento('entrega', v)} />
                   </View>
                   <View style={s.rowBetween}>
-                    <Text style={[s.txt, { fontWeight: 'bold', flex: 1 }]}>🏃 Oferecer retirada</Text>
+                    <Text style={[s.txt, { fontWeight: 'bold', flex: 1 }]}>Oferecer retirada</Text>
                     <Switch value={aceitaRetirada} onValueChange={(v) => mudarAtendimento('retirada', v)} />
                   </View>
                   <Text style={[s.txt, { fontSize: 12 }]}>{aceitaEntrega && aceitaRetirada ? 'Cliente escolhe entrega ou retirada.' : aceitaEntrega ? 'Só entrega.' : 'Só retirada: a loja aparece para clientes de qualquer distância.'} Muda na hora.</Text>
@@ -920,9 +887,9 @@ export default function LojistaScreen() {
                 );
                 return (
                   <View style={{ backgroundColor: '#F7F7F7', borderRadius: 8, padding: 10, marginBottom: 12 }}>
-                    <Text style={[s.txt, { fontWeight: 'bold' }]}>💰 Pagamento na entrega/retirada</Text>
+                    <Text style={[s.txt, { fontWeight: 'bold' }]}>Pagamento na entrega/retirada</Text>
                     <Text style={[s.txt, { fontSize: 12 }]}>O cliente só vê o que você marcar. Toque em Salvar depois de mudar.</Text>
-                    {grupo('Formas aceitas', FORMAS_ENTREGA, formasEntrega, setFormasEntrega, (f) => `${f.icone} ${f.label}`)}
+                    {grupo('Formas aceitas', FORMAS_ENTREGA, formasEntrega, setFormasEntrega, (f) => f.label)}
                     {(formasEntrega.includes('credito') || formasEntrega.includes('debito')) && grupo('Bandeiras da maquininha', BANDEIRAS_CARTAO, bandeirasCartao, setBandeirasCartao)}
                     {grupo('Vale-refeição aceito', VALES_REFEICAO, valesAceitos, setValesAceitos)}
                   </View>
@@ -981,14 +948,14 @@ export default function LojistaScreen() {
                         setCategoriasLoja([...categoriasLoja, c]);
                       }}
                       style={{ paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: sel ? '#EA1D2C' : '#CCC', backgroundColor: sel ? '#EA1D2C' : '#FFF' }}>
-                      <Text style={{ color: sel ? '#FFF' : '#333', fontWeight: '600' }}>{iconeCategoria(c)} {c}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><MaterialCommunityIcons name={iconeCategoria(c)} size={16} color={sel ? '#FFF' : '#555'} /><Text style={{ color: sel ? '#FFF' : '#333', fontWeight: '600' }}>{c}</Text></View>
                     </TouchableOpacity>
                   );
                 })}
               </View>
               <Text style={[s.txt, { marginTop: 4 }]}>Sua loja aparece em cada categoria escolhida na tela inicial do cliente.</Text>
               <TouchableOpacity style={s.btnGps} onPress={capturarGpsLoja}>
-                <Text style={s.txtBranco}>{latLoja ? '📍 GPS Salvo (Atualizar)' : '📍 Marcar GPS da Loja'}</Text>
+                <Text style={s.txtBranco}>{latLoja ? 'GPS Salvo (Atualizar)' : 'Marcar GPS da Loja'}</Text>
               </TouchableOpacity>
 
               {loja && (
@@ -997,7 +964,7 @@ export default function LojistaScreen() {
                   onPress={conectarMercadoPago}
                 >
                   <Text style={s.txtBranco}>
-                    {loja.mp_conectado ? '✅ Mercado Pago Conectado' : '💳 Conectar Conta Mercado Pago'}
+                    {loja.mp_conectado ? 'Mercado Pago Conectado' : 'Conectar Conta Mercado Pago'}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -1005,16 +972,16 @@ export default function LojistaScreen() {
                 <Text style={[s.txt, { marginTop: 6 }]}>Conecte sua conta Mercado Pago para receber os pagamentos online direto na sua conta. Sem ela, sua loja pode não aparecer para os clientes.</Text>
               )}
               {loja && !loja.ativa && (
-                <Text style={[s.txt, { marginTop: 6, color: '#C62828', fontWeight: 'bold' }]}>⚠️ Sua loja foi retirada do app pelo SambaFood. Fale com sambafood.app@gmail.com.</Text>
+                <Text style={[s.txt, { marginTop: 6, color: '#C62828', fontWeight: 'bold' }]}>Sua loja foi retirada do app pelo SambaFood. Fale com sambafood.app@gmail.com.</Text>
               )}
               {loja && loja.entrega_bloqueada && (
-                <Text style={[s.txt, { marginTop: 6, color: '#C62828', fontWeight: 'bold' }]}>⚠️ Pagamento na entrega bloqueado até o acerto com o SambaFood. Você continua recebendo pedidos pagos pelo app.</Text>
+                <Text style={[s.txt, { marginTop: 6, color: '#C62828', fontWeight: 'bold' }]}>Pagamento na entrega bloqueado até o acerto com o SambaFood. Você continua recebendo pedidos pagos pelo app.</Text>
               )}
             </View>
 
 
             <View style={s.card}>
-              <Text style={s.titulo}>🛵 Entrega (o valor é todo seu)</Text>
+              <Text style={s.titulo}>Entrega (o valor é todo seu)</Text>
               <Text style={s.txt}>Nos pedidos pagos pelo app, o Mercado Pago desconta a taxa dele sobre o valor da entrega.</Text>
               <View style={s.rowGap}>
                 <TouchableOpacity style={[s.btnTipo, tipoFrete === 'fixo' && s.btnTipoAtivo]} onPress={() => setTipoFrete('fixo')}>

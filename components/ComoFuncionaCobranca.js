@@ -25,7 +25,7 @@ export default function ComoFuncionaCobranca({ abertoInicial = false }) {
   return (
     <View style={st.card}>
       <TouchableOpacity onPress={() => setAberto(!aberto)}>
-        <Text style={st.titulo}>💸 Como funciona a cobrança {aberto ? '▲' : '▼'}</Text>
+        <Text style={st.titulo}>Como funciona a cobrança {aberto ? '▲' : '▼'}</Text>
       </TouchableOpacity>
       {!aberto ? (
         <Text style={st.txt}>

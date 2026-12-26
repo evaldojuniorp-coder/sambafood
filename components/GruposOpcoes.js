@@ -6,7 +6,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Switch, ActivityIndicator } from 'react-native';
 import { supabase } from '../lib/supabase';
 import { avisar, confirmar } from '../lib/avisar';
-import { mapaGrupos, MODELO_PIZZA, MODELOS_OPCOES, regraGrupo } from '../lib/opcoes';
+import { mapaGrupos, MODELO_PIZZA, MODELOS_OPCOES, regraGrupo, saborDoAnuncio } from '../lib/opcoes';
 
 const num = (v) => {
   const n = parseFloat(String(v ?? '').replace(',', '.'));
@@ -42,6 +42,15 @@ export default function GruposOpcoes({ produto, lojaId, onMudou }) {
   const [ocupado, setOcupado] = useState(false);
   const [nomeNovo, setNomeNovo] = useState('');
   const [avancado, setAvancado] = useState({}); // grupo_id -> aberto/fechado (se o lojista mexeu)
+  const [umSabor, setUmSabor] = useState(produto?.sabores_separados !== false);
+
+  // "Este anúncio é de um sabor": o sabor do anúncio já vem marcado para o cliente (ele escolhe só a outra metade)
+  async function mudarUmSabor(v) {
+    setUmSabor(v);
+    const { error } = await supabase.from('produtos').update({ sabores_separados: v }).eq('id', produto.id);
+    if (error) { setUmSabor(!v); return avisar('Não deu para salvar', error.message); }
+    onMudou && onMudou();
+  }
 
   async function carregar() {
     const { data, error } = await supabase.from('produto_grupos').select('*, grupo_opcoes(*)').eq('produto_id', produto.id);
@@ -111,7 +120,7 @@ export default function GruposOpcoes({ produto, lojaId, onMudou }) {
         const { error: e2 } = await supabase.from('grupo_opcoes').insert(opcoes.map((o, k) => ({ grupo_id: data[0].id, ordem: k, ...o })));
         if (e2) throw e2;
       }
-      avisar('✅ Modelo criado!', 'Agora ajuste os nomes, os limites e os preços do jeito da sua loja.');
+      avisar('Modelo criado!', 'Agora ajuste os nomes, os limites e os preços do jeito da sua loja.');
     } catch (e) {
       avisar('Não deu para criar o modelo', e.message || 'Tente de novo.');
     } finally {
@@ -165,7 +174,7 @@ export default function GruposOpcoes({ produto, lojaId, onMudou }) {
       await ins('grupo_opcoes', M.bordas.map((b, i) => ({ grupo_id: gB.id, ordem: i, ...b })));
       const cat = String(produto.categoria || '').trim().toLowerCase();
       await supabase.from('produtos').update({ preco: 0, ...(cat === '' || cat === 'geral' ? { categoria: 'Pizzas' } : {}) }).eq('id', produto.id);
-      avisar('🍕 Modelo criado!', 'Agora ajuste os tamanhos, sabores, massas e bordas com os nomes e preços da sua pizzaria.');
+      avisar('Modelo criado!', 'Agora ajuste os tamanhos, sabores, massas e bordas com os nomes e preços da sua pizzaria.');
     } catch (e) {
       avisar('Não deu para criar o modelo', e.message || 'Tente de novo.');
     } finally {
@@ -195,10 +204,28 @@ export default function GruposOpcoes({ produto, lojaId, onMudou }) {
               </TouchableOpacity>
             ))}
             <TouchableOpacity style={[s.btn, s.btnModelo]} onPress={modeloPizza}>
-              <Text style={s.txtEscuro}>🍕 Pizza</Text>
+              <Text style={s.txtEscuro}>Pizza</Text>
             </TouchableOpacity>
           </View>
           <Text style={s.dica}>Ou crie seus próprios grupos logo abaixo.</Text>
+        </View>
+      )}
+
+      {temSabores && (
+        <View style={s.avancado}>
+          <View style={s.linha}>
+            <Text style={[s.txtEscuro, { flex: 1 }]}>Este anúncio é de um sabor (ex.: Pizza Calabresa)</Text>
+            <Switch value={umSabor} onValueChange={mudarUmSabor} />
+          </View>
+          {umSabor ? (
+            saborDoAnuncio({ ...produto, sabores_separados: true }, grupos) ? (
+              <Text style={s.dica}>"{saborDoAnuncio({ ...produto, sabores_separados: true }, grupos).nome}" já vem marcado. O cliente só escolhe a outra metade, sem passar do limite do tamanho.</Text>
+            ) : (
+              <Text style={[s.dica, { color: '#B3261E' }]}>Coloque na lista de sabores um sabor com o mesmo nome do anúncio (ex.: anúncio "Pizza Calabresa", sabor "Calabresa"). Assim ele já vem marcado e o preço do meio a meio fica certo.</Text>
+            )
+          ) : (
+            <Text style={s.dica}>Anúncio genérico (ex.: Pizza Salgada): o cliente escolhe todos os sabores.</Text>
+          )}
         </View>
       )}
 

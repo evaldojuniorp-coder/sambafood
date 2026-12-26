@@ -281,7 +281,7 @@ export default function AdminScreen() {
     <ScrollView contentContainerStyle={s.scroll}>
       <OcorrenciasAdmin />
       <View style={[s.card, { backgroundColor: '#1B5E20' }]}>
-        <Text style={{ color: '#C8E6C9', fontWeight: 'bold' }}>💵 FATURAMENTO DAS LOJAS NO MÊS</Text>
+        <Text style={{ color: '#C8E6C9', fontWeight: 'bold' }}>FATURAMENTO DAS LOJAS NO MÊS</Text>
         <Text style={{ color: '#FFF', fontSize: 32, fontWeight: 'bold', marginTop: 4 }}>
           R$ {fmt(Object.values(faturamento).reduce((a, f) => a + f.mes, 0))}
         </Text>
@@ -291,7 +291,7 @@ export default function AdminScreen() {
       </View>
 
       <View style={s.card}>
-        <Text style={s.titulo}>🎟️ Criar Cupom do SambaFood (você paga)</Text>
+        <Text style={s.titulo}>Criar Cupom do SambaFood (você paga)</Text>
         <TextInput style={s.input} placeholder="Código (ex: SAMBA10)" autoCapitalize="characters" value={codigo} onChangeText={setCodigo} />
         <View style={s.rowGap}>
           <TextInput style={[s.input, { flex: 1 }]} placeholder="Desconto (R$)" keyboardType="decimal-pad" value={desconto} onChangeText={setDesconto} />

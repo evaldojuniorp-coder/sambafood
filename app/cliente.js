@@ -15,13 +15,15 @@ import MapaEntregador from '../components/MapaEntregador';
 import ContaLegal from '../components/ContaLegal';
 import CarrosselCupons from '../components/CarrosselCupons';
 import AjudaPedido from '../components/AjudaPedido';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+
 import EscolherNoMapa, { enderecoDoPonto } from '../components/EscolherNoMapa';
 import { EMAIL_SUPORTE } from '../lib/contato';
 import { CHAVE_LOJA_PENDENTE } from '../lib/links';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLUNAS_LOJA, definirCobranca, lojaVisivel, textoAdicionais, setorProduto, categoriaLoja, categoriasDaLoja, iconeCategoria, fazEntrega, soRetirada, FORMAS_ENTREGA, formasDaLoja, textoPagEntrega } from '../lib/lojas';
-import { mapaGrupos, calcularOpcoes, precoAPartirDe, temOpcoes, tamanhoEscolhido, maxDoGrupo, precoOpcao, fracao } from '../lib/opcoes';
+import { mapaGrupos, calcularOpcoes, precoAPartirDe, temOpcoes, tamanhoEscolhido, maxDoGrupo, precoOpcao, fracao, saborDoAnuncio } from '../lib/opcoes';
 import { registrarAvisosCliente, desligarAvisosCliente } from '../lib/notificacoes';
 import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido, comAbertaAgora, tempoEstimado } from '../lib/calculos';
 
@@ -288,7 +290,7 @@ export default function ClienteScreen() {
         const quem = ev.new?.autor_tipo;
         if (quem && quem !== 'cliente') {
           carregarMeusPedidos(uid);
-          avisar(quem === 'entregador' ? '💬 Mensagem do motoboy' : '💬 Mensagem da loja', `${ev.new.texto || ''}\n\nVeja em "Meus Pedidos" > Entrar em contato com a loja.`);
+          avisar(quem === 'entregador' ? 'Mensagem do motoboy' : 'Mensagem da loja', `${ev.new.texto || ''}\n\nVeja em "Meus Pedidos" > Entrar em contato com a loja.`);
         }
       }
     ).subscribe();
@@ -332,7 +334,7 @@ export default function ClienteScreen() {
     setUsandoCodigo(false);
     if (error) return avisar('Não deu certo', error.message);
     setCodigoVizinho('');
-    avisar('🎉 Cupom liberado!', `Use ${data.cupom} e ganhe R$ ${Number(data.valor).toFixed(2)} no seu primeiro pedido a partir de R$ ${Number(data.pedido_minimo).toFixed(2)}. Ele já aparece na página das lojas.`);
+    avisar('Cupom liberado!', `Use ${data.cupom} e ganhe R$ ${Number(data.valor).toFixed(2)} no seu primeiro pedido a partir de R$ ${Number(data.pedido_minimo).toFixed(2)}. Ele já aparece na página das lojas.`);
     carregarIndicacao();
     carregarCupons();
   }
@@ -350,7 +352,7 @@ export default function ClienteScreen() {
       (ev) => {
         carregarCupons();
         if (ev.eventType === 'INSERT' && ev.new?.ativo) {
-          avisar('🎉 Cupom novo!', `${ev.new.loja_id ? 'Uma loja criou um cupom: ' : ''}Use ${ev.new.codigo} e ganhe R$ ${Number(ev.new.valor_desconto).toFixed(2)} de desconto em pedidos a partir de R$ ${Number(ev.new.pedido_minimo).toFixed(2)}.`);
+          avisar('Cupom novo!', `${ev.new.loja_id ? 'Uma loja criou um cupom: ' : ''}Use ${ev.new.codigo} e ganhe R$ ${Number(ev.new.valor_desconto).toFixed(2)} de desconto em pedidos a partir de R$ ${Number(ev.new.pedido_minimo).toFixed(2)}.`);
         }
       }
     ).subscribe();
@@ -385,7 +387,7 @@ export default function ClienteScreen() {
     if (!(await confirmar('Recebeu o pedido?', 'Confirme só se o pedido já chegou nas suas mãos.', 'Recebi'))) return;
     const { data, error } = await supabase.rpc('confirmar_recebimento', { p_pedido: p.id });
     if (error || !data) return avisar('Não foi possível confirmar', 'Tente de novo em alguns instantes.');
-    avisar('Bom apetite! 😋', 'Pedido marcado como entregue.');
+    avisar('Bom apetite!', 'Pedido marcado como entregue.');
     carregarMeusPedidos(userId);
   }
 
@@ -488,7 +490,7 @@ export default function ClienteScreen() {
     else avisos.push('Confira o carrinho no fim do cardápio: os preços são os de hoje.');
     if (novo.length > 0 && fora.length > 0) avisos.push(`Ficaram de fora (indisponíveis): ${fora.join(', ')}.`);
     if (!loja.aberta) avisos.push('A loja está fechada agora. Você pode finalizar quando ela abrir.');
-    avisar(novo.length > 0 ? '🔁 Carrinho pronto!' : 'Itens indisponíveis', avisos.join('\n\n'));
+    avisar(novo.length > 0 ? 'Carrinho pronto!' : 'Itens indisponíveis', avisos.join('\n\n'));
   }
 
   // Abre a telinha do produto: adicionais + observação (ex.: sem cebola)
@@ -502,28 +504,42 @@ export default function ClienteScreen() {
     (gruposPorProduto[prod.id] || []).forEach((g) => {
       if (!g.eh_tamanho && !g.segue_tamanho && g.min === 1 && g.max === 1 && g.opcoes.length > 0 && precoOpcao(g.opcoes[0]) === 0) pre[g.id] = [g.opcoes[0].id];
     });
+    // Anúncio que já é um sabor: esse sabor vem marcado e travado (o cliente escolhe só a outra metade)
+    const proprio = saborDoAnuncio(prod, gruposPorProduto[prod.id] || []);
+    if (proprio) pre[proprio.grupoId] = [proprio.opcaoId];
     setSelOpcoes(pre);
   }
 
   // Marca/desmarca uma opção respeitando o máximo do grupo (o de sabores segue o tamanho)
   function escolherOpcao(prod, g, o) {
     const grupos = gruposPorProduto[prod.id] || [];
+    const proprio = saborDoAnuncio(prod, grupos);
+    if (proprio && proprio.opcaoId === o.id) return; // sabor do anúncio não sai
     setSelOpcoes((prev) => {
       const atual = prev[g.id] || [];
       let novo = { ...prev };
-      if (g.eh_tamanho || maxDoGrupo(g, tamanhoEscolhido(grupos, prev)) === 1) {
+      if (proprio && proprio.grupoId === g.id && maxDoGrupo(g, tamanhoEscolhido(grupos, prev)) === 1) {
+        return prev; // tamanho de 1 sabor: fica só o do anúncio
+      } else if (g.eh_tamanho || maxDoGrupo(g, tamanhoEscolhido(grupos, prev)) === 1) {
         novo[g.id] = atual.includes(o.id) && g.min === 0 ? [] : [o.id];
       } else if (atual.includes(o.id)) {
         novo[g.id] = atual.filter((x) => x !== o.id);
       } else {
         const max = maxDoGrupo(g, tamanhoEscolhido(grupos, prev));
-        if (atual.length >= max) return prev;
-        novo[g.id] = [...atual, o.id];
+        if (atual.length >= max) {
+          // Pizza de 2 sabores com o do anúncio travado: tocar em outro troca a outra metade
+          if (proprio && proprio.grupoId === g.id && max === 2) novo[g.id] = [proprio.opcaoId, o.id];
+          else return prev;
+        } else novo[g.id] = [...atual, o.id];
       }
       // Trocou o tamanho: corta sabores além do novo limite
       if (g.eh_tamanho) {
         const tam = tamanhoEscolhido(grupos, novo);
-        grupos.filter((x) => x.segue_tamanho).forEach((x) => { novo[x.id] = (novo[x.id] || []).slice(0, maxDoGrupo(x, tam)); });
+        grupos.filter((x) => x.segue_tamanho).forEach((x) => {
+          let l = novo[x.id] || [];
+          if (proprio && proprio.grupoId === x.id) l = [proprio.opcaoId, ...l.filter((id) => id !== proprio.opcaoId)];
+          novo[x.id] = l.slice(0, maxDoGrupo(x, tam));
+        });
       }
       return novo;
     });
@@ -881,7 +897,7 @@ export default function ClienteScreen() {
     const pedidoId = cartaoPedido?.id;
     setCartaoPedido(null);
     if (status === 'approved' || status === 'in_process') {
-      avisar(status === 'approved' ? 'Pagamento aprovado! ✅' : 'Pagamento em análise',
+      avisar(status === 'approved' ? 'Pagamento aprovado!' : 'Pagamento em análise',
         status === 'approved' ? 'A loja já recebeu seu pedido. Acompanhe em "Meus Pedidos".' : 'O Mercado Pago está analisando. A loja recebe o pedido assim que aprovar.');
       setCarrinho([]);
       setLojaSelecionada(null);
@@ -970,7 +986,7 @@ export default function ClienteScreen() {
           <Text style={[s.tabTxt, aba === 'lojas' && s.tabTxtAtiva]}>Lojas</Text>
         </TouchableOpacity>
         <TouchableOpacity style={[s.tab, aba === 'pedidos' && s.tabAtiva]} onPress={() => { setAba('pedidos'); setChatPedido(null); }}>
-          <Text style={[s.tabTxt, aba === 'pedidos' && s.tabTxtAtiva]}>Meus Pedidos{totalNaoLidas > 0 ? ` 🔴${totalNaoLidas}` : ''}</Text>
+          <Text style={[s.tabTxt, aba === 'pedidos' && s.tabTxtAtiva]}>Meus Pedidos{totalNaoLidas > 0 ? `  (${totalNaoLidas})` : ''}</Text>
         </TouchableOpacity>
         <TouchableOpacity style={[s.tab, aba === 'conta' && s.tabAtiva]} onPress={() => { setAba('conta'); carregarIndicacao(); }}>
           <Text style={[s.tabTxt, aba === 'conta' && s.tabTxtAtiva]}>Minha Conta</Text>
@@ -991,7 +1007,7 @@ export default function ClienteScreen() {
         {aba === 'lojas' && !lojaSelecionada && (
           <>
             <TouchableOpacity style={s.localTopo} onPress={() => setEscolherLocal(true)} accessibilityLabel="Escolher onde receber">
-              <Text style={s.localRotulo}>📍 Entregar em</Text>
+              <Text style={s.localRotulo}>Entregar em</Text>
               <Text style={s.localTxt} numberOfLines={1}>
                 {buscandoLocal ? 'Procurando sua localização...' : (localVer ? localVer.rotulo : 'Escolha seu local')}
               </Text>
@@ -1003,10 +1019,10 @@ export default function ClienteScreen() {
                   <Text style={s.localTitulo}>Onde você quer receber?</Text>
                   <Text style={[s.txt, { marginBottom: 12 }]}>Mostramos só as lojas que entregam nesse local.</Text>
                   <TouchableOpacity style={s.localOpcao} onPress={() => usarLocalAtual(true)}>
-                    <Text style={s.localOpcaoTxt}>📍 Usar minha localização atual</Text>
+                    <Text style={s.localOpcaoTxt}>Usar minha localização atual</Text>
                   </TouchableOpacity>
                   <TouchableOpacity style={s.localOpcao} onPress={() => { setEscolherLocal(false); setMapaLocalAberto(true); }}>
-                    <Text style={s.localOpcaoTxt}>🗺️ Escolher no mapa</Text>
+                    <Text style={s.localOpcaoTxt}>Escolher no mapa</Text>
                     <Text style={[s.txt, { marginTop: 2 }]}>Pedindo para outra pessoa ou outro endereço</Text>
                   </TouchableOpacity>
                 </View>
@@ -1015,7 +1031,7 @@ export default function ClienteScreen() {
             <EscolherNoMapa visivel={mapaLocalAberto} inicial={localVer} onFechar={() => setMapaLocalAberto(false)} onConfirmar={confirmarMapaLocal} />
 
             <View style={s.buscaBox}>
-              <Text style={{ fontSize: 18 }}>🔍</Text>
+              <Ionicons name="search" size={20} color="#888" />
               <TextInput
                 style={s.buscaInput}
                 placeholder="Buscar loja, produto ou categoria"
@@ -1059,7 +1075,7 @@ export default function ClienteScreen() {
               </>
             )}
 
-            {!resultado && cuponsAtivos.length > 0 && <Text style={s.secao}>🎟️ Cupons ({cuponsAtivos.length})</Text>}
+            {!resultado && cuponsAtivos.length > 0 && <Text style={s.secao}>Cupons ({cuponsAtivos.length})</Text>}
             {!resultado && <CarrosselCupons cupons={cuponsAtivos} />}
             {!resultado && categoriasHome.length > 0 && (
               <>
@@ -1070,7 +1086,7 @@ export default function ClienteScreen() {
                     return (
                       <TouchableOpacity key={c} style={s.catItem} onPress={() => setCategoriaAtiva(ativa && c !== 'Todas' ? 'Todas' : c)}>
                         <View style={[s.catIcone, ativa && s.catIconeAtivo]}>
-                          <Text style={{ fontSize: 26 }}>{c === 'Todas' ? '🏪' : c === 'Favoritos' ? '❤️' : iconeCategoria(c)}</Text>
+                          <MaterialCommunityIcons name={c === 'Todas' ? 'storefront-outline' : c === 'Favoritos' ? 'heart' : iconeCategoria(c)} size={28} color={ativa ? '#EA1D2C' : '#3F3F3F'} />
                         </View>
                         <Text style={[s.catTxt, ativa && { color: '#EA1D2C' }]} numberOfLines={1}>{c}</Text>
                       </TouchableOpacity>
@@ -1079,7 +1095,7 @@ export default function ClienteScreen() {
                 </ScrollView>
               </>
             )}
-            {!resultado && <Text style={s.secao}>{catFiltro === 'Todas' ? 'Lojas' : `${catFiltro === 'Favoritos' ? '❤️' : iconeCategoria(catFiltro)} ${catFiltro} (${lojasFiltradas.length})`}</Text>}
+            {!resultado && <Text style={s.secao}>{catFiltro === 'Todas' ? 'Lojas' : `${catFiltro} (${lojasFiltradas.length})`}</Text>}
             {!resultado && lojas.length === 0 && <Text style={[s.aviso, { marginTop: 10 }]}>Nenhuma loja disponível agora.</Text>}
             {!resultado && lojas.length > 0 && lojasPerto.length === 0 && (
               <TouchableOpacity onPress={() => setEscolherLocal(true)}>
@@ -1095,7 +1111,7 @@ export default function ClienteScreen() {
                   <View style={s.rowBetween}>
                     <Text style={[s.titulo, { flex: 1 }]} numberOfLines={1}>{l.nome}</Text>
                     <TouchableOpacity onPress={() => alternarFavorito(l)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} style={{ marginHorizontal: 8 }} accessibilityLabel={favoritos.includes(l.id) ? 'Tirar dos favoritos' : 'Favoritar loja'}>
-                      <Text style={{ fontSize: 20 }}>{favoritos.includes(l.id) ? '❤️' : '🤍'}</Text>
+                      <Ionicons name={favoritos.includes(l.id) ? 'heart' : 'heart-outline'} size={22} color={favoritos.includes(l.id) ? '#EA1D2C' : '#9E9E9E'} />
                     </TouchableOpacity>
                     <Text style={[s.badge, !l.aberta && { backgroundColor: '#EEE', color: '#777' }]}>
                       {l.aberta ? 'ABERTA' : 'FECHADA'}
@@ -1103,12 +1119,12 @@ export default function ClienteScreen() {
                   </View>
                   <Text style={[s.txt, { marginTop: 2 }]} numberOfLines={1}>{categoriasDaLoja(l).join(' • ')}</Text>
                   <View style={s.chips}>
-                    <Text style={s.chip}>{l.nota_qtd > 0 ? `⭐ ${Number(l.nota_media).toFixed(1).replace('.', ',')} (${l.nota_qtd})` : '✨ Novo'}</Text>
-                    <Text style={s.chip}>🕒 {tempoEstimado(l, latCliente ? calcularDistanciaKm(l.latitude, l.longitude, latCliente, lngCliente) : null)}</Text>
+                    <Text style={s.chip}>{l.nota_qtd > 0 ? `★ ${Number(l.nota_media).toFixed(1).replace('.', ',')} (${l.nota_qtd})` : 'Novo'}</Text>
+                    <Text style={s.chip}>{tempoEstimado(l, latCliente ? calcularDistanciaKm(l.latitude, l.longitude, latCliente, lngCliente) : null)}</Text>
                     {soRetirada(l)
-                      ? <Text style={s.chip}>{`📍 ${latCliente ? `${calcularDistanciaKm(l.latitude, l.longitude, latCliente, lngCliente)} km` : 'Retirar na loja'}`}</Text>
+                      ? <Text style={s.chip}>{`${latCliente ? `${calcularDistanciaKm(l.latitude, l.longitude, latCliente, lngCliente)} km` : 'Retirar na loja'}`}</Text>
                       : <Text style={s.chip}>{l.tipo_frete === 'fixo' ? `Entrega R$ ${Number(l.frete_fixo_valor).toFixed(2)}` : `Entrega a partir de R$ ${Number(l.frete_base_valor).toFixed(2)}`}</Text>}
-                    {!soRetirada(l) && l.aceita_retirada ? <Text style={s.chip}>🏃 Retirada</Text> : null}
+                    {!soRetirada(l) && l.aceita_retirada ? <Text style={s.chip}>Retirada</Text> : null}
                   </View>
                   {soRetirada(l) && <Text style={[s.badge, { alignSelf: 'flex-start', marginTop: 4, backgroundColor: '#FFF3E0', color: '#E65100' }]}>SÓ RETIRADA</Text>}
                 </View>
@@ -1131,7 +1147,7 @@ export default function ClienteScreen() {
             <Text style={s.tituloGrande}>{lojaSelecionada.nome}</Text>
             {soRetirada(lojaSelecionada) && <Text style={[s.badge, { alignSelf: 'flex-start', marginBottom: 6, backgroundColor: '#FFF3E0', color: '#E65100' }]}>SÓ RETIRADA</Text>}
             <Text style={[s.txt, { marginBottom: 10 }]}>
-              {lojaSelecionada.nota_qtd > 0 ? `⭐ ${Number(lojaSelecionada.nota_media).toFixed(1).replace('.', ',')} (${lojaSelecionada.nota_qtd} avaliações)` : '✨ Loja nova'} • 🕒 {retiradaAtual ? 'Retirada em ' + tempoEstimado(lojaSelecionada, 0, true) : tempoEstimado(lojaSelecionada, latCliente ? distAtual : null)}
+              {lojaSelecionada.nota_qtd > 0 ? `★ ${Number(lojaSelecionada.nota_media).toFixed(1).replace('.', ',')} (${lojaSelecionada.nota_qtd} avaliações)` : 'Loja nova'} • {retiradaAtual ? 'Retirada em ' + tempoEstimado(lojaSelecionada, 0, true) : tempoEstimado(lojaSelecionada, latCliente ? distAtual : null)}
             </Text>
             {!lojaSelecionada.aberta && <Text style={[s.aviso, { marginTop: 0, marginBottom: 12 }]}>Esta loja está fechada agora.</Text>}
             <CarrosselCupons
@@ -1142,10 +1158,10 @@ export default function ClienteScreen() {
 
             {avaliacoes.some((a) => a.comentario) && (
               <View style={s.card}>
-                <Text style={s.titulo}>💬 O que dizem da loja</Text>
+                <Text style={s.titulo}>O que dizem da loja</Text>
                 {avaliacoes.filter((a) => a.comentario).slice(0, verTodasAval ? 30 : 3).map((a, i) => (
                   <View key={i} style={{ marginTop: 10 }}>
-                    <Text style={{ fontWeight: 'bold', color: '#333' }}>{'⭐'.repeat(a.nota)} <Text style={{ fontWeight: 'normal', color: '#888' }}>• {a.nome} • {new Date(a.data).toLocaleDateString('pt-BR')}</Text></Text>
+                    <Text style={{ fontWeight: 'bold', color: '#333' }}>{'★'.repeat(a.nota)} <Text style={{ fontWeight: 'normal', color: '#888' }}>• {a.nome} • {new Date(a.data).toLocaleDateString('pt-BR')}</Text></Text>
                     <Text style={s.txt}>{a.comentario}</Text>
                   </View>
                 ))}
@@ -1206,13 +1222,13 @@ export default function ClienteScreen() {
 
             {carrinho.length > 0 && (
               <View style={[s.card, { borderTopWidth: 4, borderTopColor: cores.primaria, padding: espaco.lg }]} onLayout={(e) => { yCheckout.current = e.nativeEvent.layout.y; }}>
-                <Text style={s.titulo}>🛒 Finalizar Pedido</Text>
+                <Text style={s.titulo}>Finalizar Pedido</Text>
                 {carrinho.map((i) => (
                   <View key={i.chave} style={[s.rowBetween, { marginTop: 8, alignItems: 'center' }]}>
                     <View style={{ flex: 1 }}>
                       <Text style={[s.txt, { fontWeight: 'bold', marginTop: 0 }]}>{i.qtd}x {i.nome} — R$ {(i.preco * i.qtd).toFixed(2)}</Text>
                       {(i.adicionais || []).length > 0 && <Text style={s.txt}>+ {textoAdicionais(i.adicionais)}</Text>}
-                      {i.observacao ? <Text style={s.txt}>📝 {i.observacao}</Text> : null}
+                      {i.observacao ? <Text style={s.txt}>{i.observacao}</Text> : null}
                     </View>
                     <View style={s.rowGap}>
                       <TouchableOpacity style={s.btnQtd} onPress={() => mudarQtdLinha(i.chave, -1)}><Text style={s.txtBranco}>-</Text></TouchableOpacity>
@@ -1223,11 +1239,11 @@ export default function ClienteScreen() {
                 <View style={{ height: 12 }} />
 
                 {soRetirada(lojaSelecionada) && (
-                  <Text style={[s.txt, { fontWeight: 'bold', marginBottom: 6 }]}>🏃 Esta loja só atende retirada no local{latCliente ? ` (fica a ${calcularDistanciaKm(lojaSelecionada.latitude, lojaSelecionada.longitude, latCliente, lngCliente)} km)` : ''}.</Text>
+                  <Text style={[s.txt, { fontWeight: 'bold', marginBottom: 6 }]}>Esta loja só atende retirada no local{latCliente ? ` (fica a ${calcularDistanciaKm(lojaSelecionada.latitude, lojaSelecionada.longitude, latCliente, lngCliente)} km)` : ''}.</Text>
                 )}
                 {lojaSelecionada.aceita_retirada && fazEntrega(lojaSelecionada) && (
                   <View style={[s.rowGap, { marginBottom: 10 }]}>
-                    {[{ id: 'entrega', label: '🛵 Entrega' }, { id: 'retirada', label: '🏃 Retirar no local' }].map((t) => (
+                    {[{ id: 'entrega', label: 'Entrega' }, { id: 'retirada', label: 'Retirar no local' }].map((t) => (
                       <TouchableOpacity key={t.id} style={[s.btnPag, tipoEntrega === t.id && s.btnPagAtivo]} onPress={() => setTipoEntrega(t.id)}>
                         <Text style={tipoEntrega === t.id ? s.txtBranco : s.txtEscuro}>{t.label}</Text>
                       </TouchableOpacity>
@@ -1244,9 +1260,9 @@ export default function ClienteScreen() {
                       value={endereco}
                       onChangeText={setEndereco}
                     />
-                    {usandoSalvo && <Text style={[s.txt, { color: '#2E7D32', fontWeight: 'bold' }]}>📌 Usando seu último endereço. Mudou? É só editar ou marcar de novo.</Text>}
+                    {usandoSalvo && <Text style={[s.txt, { color: '#2E7D32', fontWeight: 'bold' }]}>Usando seu último endereço. Mudou? É só editar ou marcar de novo.</Text>}
                     <TouchableOpacity style={[s.btnGps, { marginTop: 10 }, latCliente && !usandoSalvo && { backgroundColor: '#2E7D32' }]} onPress={abrirMapa}>
-                      <Text style={s.txtBranco}>{latCliente && !usandoSalvo ? '✅ Local marcado, toque para ajustar' : '📍 Marcar minha localização no mapa'}</Text>
+                      <Text style={s.txtBranco}>{latCliente && !usandoSalvo ? 'Local marcado, toque para ajustar' : 'Marcar minha localização no mapa'}</Text>
                     </TouchableOpacity>
                     <Text style={[s.txt, { marginTop: 6, textAlign: 'center' }]}>Se você não estiver em casa, arraste o mapa e marque o local de entrega.</Text>
                     <EscolherNoMapa visivel={mapaAberto} inicial={inicialMapa} onFechar={() => setMapaAberto(false)} onConfirmar={confirmarMapa} />
@@ -1289,7 +1305,7 @@ export default function ClienteScreen() {
                 {metodoPagamento === 'entrega' && (() => {
                   const formas = formasDaLoja(lojaSelecionada);
                   const vales = lojaSelecionada.vales_aceitos || [];
-                  const opcoes = FORMAS_ENTREGA.filter((f) => formas.includes(f.id)).concat(vales.length ? [{ id: 'vale', label: 'Vale-refeição', icone: '🍽️' }] : []);
+                  const opcoes = FORMAS_ENTREGA.filter((f) => formas.includes(f.id)).concat(vales.length ? [{ id: 'vale', label: 'Vale-refeição' }] : []);
                   const bandeiras = pagEntrega === 'vale' ? vales : (lojaSelecionada.bandeiras_cartao || []);
                   const chip = (ativo) => [s.btnPag, { marginBottom: 6 }, ativo && s.btnPagAtivo];
                   return (
@@ -1298,7 +1314,7 @@ export default function ClienteScreen() {
                       <View style={[s.rowGap, { flexWrap: 'wrap' }]}>
                         {opcoes.map((f) => (
                           <TouchableOpacity key={f.id} style={chip(pagEntrega === f.id)} onPress={() => { setPagEntrega(f.id); setBandeiraEntrega(null); }}>
-                            <Text style={pagEntrega === f.id ? s.txtBranco : s.txtEscuro}>{f.icone} {f.label}</Text>
+                            <Text style={pagEntrega === f.id ? s.txtBranco : s.txtEscuro}>{f.label}</Text>
                           </TouchableOpacity>
                         ))}
                       </View>
@@ -1318,7 +1334,7 @@ export default function ClienteScreen() {
                       {pagEntrega === 'dinheiro' && (
                         <>
                           <TouchableOpacity style={[s.rowGap, { alignItems: 'center', marginTop: 6 }]} onPress={() => setSemTroco(!semTroco)}>
-                            <Text style={s.txt}>{semTroco ? '☑️' : '⬜'} Não preciso de troco</Text>
+                            <Ionicons name={semTroco ? 'checkbox' : 'square-outline'} size={22} color="#EA1D2C" /><Text style={s.txt}>Não preciso de troco</Text>
                           </TouchableOpacity>
                           {!semTroco && (
                             <TextInput
@@ -1371,7 +1387,7 @@ export default function ClienteScreen() {
         {aba === 'conta' && (
           <>
             <View style={s.card}>
-              <Text style={s.titulo}>👤 {perfil?.nome || 'Minha conta'}</Text>
+              <Text style={s.titulo}>{perfil?.nome || 'Minha conta'}</Text>
               <Text style={s.txt}>Seu número fica só com o SambaFood. A loja e o motoboy falam com você pelo chat do app.</Text>
               <TextInput style={[s.input, { marginTop: 10 }]} placeholder="Telefone com DDD (ex.: 21 99999-9999)" keyboardType="phone-pad" value={novoTelefone} onChangeText={setNovoTelefone} />
               <TouchableOpacity style={[s.btnPrincipal, salvandoTel && { opacity: 0.6 }]} onPress={salvarTelefone} disabled={salvandoTel}>
@@ -1380,7 +1396,7 @@ export default function ClienteScreen() {
             </View>
             {indicacao?.ativa && (
               <View style={s.card}>
-                <Text style={s.titulo}>🏠 Indique um vizinho</Text>
+                <Text style={s.titulo}>Indique um vizinho</Text>
                 <Text style={s.txt}>Seu vizinho ganha R$ {Number(indicacao.valor).toFixed(2)} no primeiro pedido. Quando o pedido dele for entregue, você ganha R$ {Number(indicacao.valor).toFixed(2)} também (pedidos a partir de R$ {Number(indicacao.pedido_minimo).toFixed(2)}).</Text>
                 <Text style={[s.tituloGrande, { textAlign: 'center', letterSpacing: 3, marginTop: 10 }]}>{indicacao.codigo}</Text>
                 <TouchableOpacity style={s.btnPrincipal} onPress={compartilharIndicacao}>
@@ -1432,7 +1448,7 @@ export default function ClienteScreen() {
                     <View key={i.id}>
                       <Text style={s.txt}>{i.quantidade}x {i.nome_produto} — R$ {(Number(i.preco_unitario) * i.quantidade).toFixed(2)}</Text>
                       {(i.adicionais || []).length > 0 && <Text style={[s.txt, { marginTop: 0 }]}>   + {textoAdicionais(i.adicionais)}</Text>}
-                      {i.observacao ? <Text style={[s.txt, { marginTop: 0 }]}>   📝 {i.observacao}</Text> : null}
+                      {i.observacao ? <Text style={[s.txt, { marginTop: 0 }]}>   {i.observacao}</Text> : null}
                     </View>
                   ))}
                   <Text style={[s.txt, { marginTop: 8 }]}>Produtos: R$ {Number(p.subtotal_produtos).toFixed(2)}</Text>
@@ -1455,26 +1471,26 @@ export default function ClienteScreen() {
 
               {p.status === 'saiu_entrega' && p.chegou_em && p.tipo_entrega !== 'retirada' && (
                 <View style={{ marginTop: 8, padding: 12, borderRadius: 12, backgroundColor: '#E3F2FD' }}>
-                  <Text style={{ fontWeight: 'bold', fontSize: 16, color: '#0D47A1' }}>📍 O motoboy chegou!</Text>
+                  <Text style={{ fontWeight: 'bold', fontSize: 16, color: '#0D47A1' }}>O motoboy chegou!</Text>
                   <Text style={[s.txt, { marginTop: 4 }]}>Vá receber seu pedido. Se ninguém atender em 10 minutos, o pedido é cancelado sem reembolso. Se houve algum problema, peça análise em Ajuda.</Text>
                 </View>
               )}
 
               {p.status === 'saiu_entrega' && (
                 <TouchableOpacity style={[s.btnPrincipal, { backgroundColor: '#2E7D32' }]} onPress={() => confirmarRecebimento(p)}>
-                  <Text style={s.txtBranco}>{p.tipo_entrega === 'retirada' ? '✅ Já retirei meu pedido' : '✅ Recebi meu pedido'}</Text>
+                  <Text style={s.txtBranco}>{p.tipo_entrega === 'retirada' ? 'Já retirei meu pedido' : 'Recebi meu pedido'}</Text>
                 </TouchableOpacity>
               )}
 
               {p.status === 'entregue' && (p.nota ? (
-                <Text style={[s.txt, { marginTop: 8 }]}>Sua nota: {'⭐'.repeat(p.nota)}{p.comentario_nota ? ` — ${p.comentario_nota}` : ''}</Text>
+                <Text style={[s.txt, { marginTop: 8 }]}>Sua nota: {'★'.repeat(p.nota)}{p.comentario_nota ? ` — ${p.comentario_nota}` : ''}</Text>
               ) : (
                 <View style={[s.resumoBox, { marginTop: 8 }]}>
                   <Text style={[s.txt, { fontWeight: 'bold', marginTop: 0 }]}>Como foi seu pedido?</Text>
                   <View style={[s.rowGap, { marginVertical: 6 }]}>
                     {[1, 2, 3, 4, 5].map((n) => (
                       <TouchableOpacity key={n} onPress={() => setNotas((x) => ({ ...x, [p.id]: { ...x[p.id], nota: n } }))}>
-                        <Text style={{ fontSize: 28 }}>{(notas[p.id]?.nota || 0) >= n ? '⭐' : '☆'}</Text>
+                        <Ionicons name={(notas[p.id]?.nota || 0) >= n ? 'star' : 'star-outline'} size={30} color="#F5A623" />
                       </TouchableOpacity>
                     ))}
                   </View>
@@ -1497,7 +1513,7 @@ export default function ClienteScreen() {
                     style={[s.btnGps, { backgroundColor: '#009EE3', alignSelf: 'stretch' }]}
                     onPress={() => { copiar(p.pix_copia_cola); avisar('Copiado!', 'Cole no app do seu banco para pagar.'); }}
                   >
-                    <Text style={s.txtBranco}>📋 Copiar código Pix (copia e cola)</Text>
+                    <Text style={s.txtBranco}>Copiar código Pix (copia e cola)</Text>
                   </TouchableOpacity>
                 </View>
               )}
@@ -1518,7 +1534,7 @@ export default function ClienteScreen() {
 
               {!['aguardando_pagamento', 'cancelado'].includes(p.status) && (
                 <TouchableOpacity style={[s.btnPrincipal, { marginTop: 8 }]} onPress={() => abrirChat(p)}>
-                  <Text style={s.txtBranco}>💬 Entrar em contato com a loja{naoLidas(p) > 0 ? `  •  ${naoLidas(p)} ${naoLidas(p) > 1 ? 'mensagens novas' : 'mensagem nova'}` : ''}</Text>
+                  <Text style={s.txtBranco}>Entrar em contato com a loja{naoLidas(p) > 0 ? `  •  ${naoLidas(p)} ${naoLidas(p) > 1 ? 'mensagens novas' : 'mensagem nova'}` : ''}</Text>
                 </TouchableOpacity>
               )}
 
@@ -1526,7 +1542,7 @@ export default function ClienteScreen() {
 
               {['entregue', 'cancelado'].includes(p.status) && (
                 <TouchableOpacity style={[s.btnPrincipal, { marginTop: 8 }]} onPress={() => pedirDeNovo(p)}>
-                  <Text style={s.txtBranco}>🔁 Pedir de novo</Text>
+                  <Text style={s.txtBranco}>Pedir de novo</Text>
                 </TouchableOpacity>
               )}
 
@@ -1547,7 +1563,7 @@ export default function ClienteScreen() {
                   style={[s.btnGps, { marginTop: 8 }]}
                   onPress={() => Linking.openURL('https://www.google.com/maps?q=' + p.entregador_lat + ',' + p.entregador_lng)}
                 >
-                  <Text style={s.txtBranco}>🗺️ Abrir no Google Maps</Text>
+                  <Text style={s.txtBranco}>Abrir no Google Maps</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -1601,34 +1617,43 @@ export default function ClienteScreen() {
                   const unica = g.eh_tamanho || max === 1;
                   const sabores = g.segue_tamanho || g.tipo_preco !== 'soma';
                   const ok = escolhidas.length >= g.min && escolhidas.length <= max;
-                  const regra = g.min === 0 ? (unica ? 'Opcional' : `Opcional • até ${max}`)
+                  const proprio = saborDoAnuncio(modalProd, grupos);
+                  const travado = proprio && proprio.grupoId === g.id ? proprio : null;
+                  const opcoesTela = travado ? [...g.opcoes.filter((o) => o.id === travado.opcaoId), ...(max > 1 ? g.opcoes.filter((o) => o.id !== travado.opcaoId) : [])] : g.opcoes;
+                  const regra = travado
+                    ? (max > 1 ? `Opcional • mais ${max - 1} sabor${max - 1 > 1 ? 'es' : ''}` : 'Pizza de 1 sabor neste tamanho')
+                    : g.min === 0 ? (unica ? 'Opcional' : `Opcional • até ${max}`)
                     : unica ? 'Obrigatório • escolha 1' : g.min === max ? `Obrigatório • escolha ${max}` : g.min === 1 ? `Obrigatório • escolha até ${max}` : `Obrigatório • escolha de ${g.min} a ${max}`;
                   return (
                     <ScrollView>
                       <Text style={s.txt}>Passo {passo + 1} de {grupos.length}</Text>
                       <Text style={s.titulo}>{modalProd.nome}</Text>
                       <View style={[s.rowBetween, { marginTop: 10 }]}>
-                        <Text style={[s.txtEscuro, { fontWeight: 'bold', fontSize: 16 }]}>{g.nome}</Text>
+                        <Text style={[s.txtEscuro, { fontWeight: 'bold', fontSize: 16 }]}>{travado ? (max > 2 ? 'Quer outros sabores?' : 'Quer meio a meio?') : g.nome}</Text>
                         <Text style={s.txt}>{regra}</Text>
                       </View>
+                      {travado && (
+                        <Text style={s.txt}>{max > 1 ? `${travado.nome} já está na sua pizza. Se quiser, escolha a outra metade.` : `${travado.nome} já está na sua pizza.`}</Text>
+                      )}
                       {sabores && max > 1 && (
                         <Text style={s.txt}>
                           {escolhidas.length > 1 ? `${escolhidas.length} sabores: cada um é ${fracao(escolhidas.length)} da pizza` : `Até ${max} sabores neste tamanho`}
                           {g.tipo_preco === 'maior' ? ' • cobra o sabor mais caro' : g.tipo_preco === 'media' ? ' • cobra a média dos sabores' : ''}
                         </Text>
                       )}
-                      {g.opcoes.map((o) => {
+                      {opcoesTela.map((o) => {
                         const marcado = escolhidas.includes(o.id);
+                        const fixo = travado && travado.opcaoId === o.id;
                         const preco = precoOpcao(o, tam?.id);
-                        const cheio = !marcado && !unica && escolhidas.length >= max;
+                        const cheio = !marcado && !unica && escolhidas.length >= max && !(travado && max === 2);
                         const det = g.eh_tamanho
                           ? [o.pedacos ? `${o.pedacos} pedaços` : null, !grupos.some((x) => x.segue_tamanho) ? null : (Number(o.max_sabores) || 1) > 1 ? `até ${o.max_sabores} sabores` : '1 sabor'].filter(Boolean).join(' • ')
                           : null;
                         return (
-                          <TouchableOpacity key={o.id} disabled={cheio} onPress={() => escolherOpcao(modalProd, g, o)}
+                          <TouchableOpacity key={o.id} disabled={cheio || fixo} onPress={() => escolherOpcao(modalProd, g, o)}
                             style={[s.rowBetween, { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#EEE', opacity: cheio ? 0.4 : 1 }]}>
                             <View style={{ flex: 1 }}>
-                              <Text style={s.txtEscuro}>{sabores && marcado && escolhidas.length > 1 ? `${fracao(escolhidas.length)} ` : ''}{o.nome}</Text>
+                              <Text style={s.txtEscuro}>{sabores && marcado && escolhidas.length > 1 ? `${fracao(escolhidas.length)} ` : ''}{o.nome}{fixo ? ' (sabor do anúncio)' : ''}</Text>
                               {det ? <Text style={s.txt}>{det}</Text> : null}
                               {preco > 0 && <Text style={s.txt}>{g.eh_tamanho || sabores ? '' : '+ '}R$ {preco.toFixed(2)}</Text>}
                               {sabores && !tam && o.precos_por_tamanho && Object.keys(o.precos_por_tamanho).length > 0 && (

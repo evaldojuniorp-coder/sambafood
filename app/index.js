@@ -258,7 +258,7 @@ export default function LoginScreen() {
                 onPress={() => setTipoConta('cliente')}
               >
                 <Text style={[styles.txtTipo, tipoConta === 'cliente' && styles.txtTipoAtivo]}>
-                  🛒 Cliente
+                  Cliente
                 </Text>
               </TouchableOpacity>
 
@@ -267,7 +267,7 @@ export default function LoginScreen() {
                 onPress={() => setTipoConta('lojista')}
               >
                 <Text style={[styles.txtTipo, tipoConta === 'lojista' && styles.txtTipoAtivo]}>
-                  🏪 Lojista
+                  Lojista
                 </Text>
               </TouchableOpacity>
             </View>

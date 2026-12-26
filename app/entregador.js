@@ -182,22 +182,22 @@ export default function EntregadorScreen() {
 
   return (
     <ScrollView contentContainerStyle={s.container}>
-      <Text style={s.titulo}>🛵 Modo Entregador SambaFood</Text>
+      <Text style={s.titulo}>Modo Entregador SambaFood</Text>
       <Text style={s.txt}>
         {ativo ? (segundoPlano ? 'Transmitindo sua localização. Pode abrir o Maps ou desligar a tela.' : 'Transmitindo sua localização. Deixe esta tela aberta.') : 'Toque abaixo para iniciar a entrega.'}
       </Text>
       {Platform.OS === 'web' && !entregue ? (
-        <Text style={s.avisoWeb}>📱 Na versão web, a localização só é atualizada com esta página aberta e a tela ligada. Mantenha o celular desbloqueado durante a entrega.</Text>
+        <Text style={s.avisoWeb}>Na versão web, a localização só é atualizada com esta página aberta e a tela ligada. Mantenha o celular desbloqueado durante a entrega.</Text>
       ) : null}
       {!entregue && destino?.metodo_pagamento ? (
         <View style={{ alignSelf: 'stretch', backgroundColor: destino.metodo_pagamento === 'entrega' ? '#FFF8E1' : '#E8F5E9', borderRadius: 10, padding: 12, marginBottom: 16 }}>
           {destino.metodo_pagamento === 'entrega' ? (
             <>
-              <Text style={{ fontWeight: 'bold', fontSize: 18, color: '#222' }}>💰 Cobrar R$ {Number(destino.total_cliente).toFixed(2)}</Text>
+              <Text style={{ fontWeight: 'bold', fontSize: 18, color: '#222' }}>Cobrar R$ {Number(destino.total_cliente).toFixed(2)}</Text>
               <Text style={{ fontSize: 16, color: '#5D4037', marginTop: 4 }}>{textoPagEntrega(destino)}</Text>
             </>
           ) : (
-            <Text style={{ fontWeight: 'bold', fontSize: 16, color: '#2E7D32' }}>✅ Já pago no app. Não cobrar nada.</Text>
+            <Text style={{ fontWeight: 'bold', fontSize: 16, color: '#2E7D32' }}>Já pago no app. Não cobrar nada.</Text>
           )}
         </View>
       ) : null}
@@ -210,11 +210,11 @@ export default function EntregadorScreen() {
       </TouchableOpacity>
       {Platform.OS === 'web' && token && !entregue ? (
         <TouchableOpacity style={[s.btn, { backgroundColor: '#6A1B9A', marginTop: 16 }]} onPress={() => Linking.openURL('sambafood://entregador?token=' + token)}>
-          <Text style={s.btnTxt}>📲 Abrir no app (GPS com a tela desligada)</Text>
+          <Text style={s.btnTxt}>Abrir no app (GPS com a tela desligada)</Text>
         </TouchableOpacity>
       ) : null}
       {entregue ? (
-        <Text style={[s.txt, { marginTop: 24, color: '#2E7D32', fontWeight: 'bold' }]}>✅ Pedido entregue</Text>
+        <Text style={[s.txt, { marginTop: 24, color: '#2E7D32', fontWeight: 'bold' }]}>Pedido entregue</Text>
       ) : (
         <View style={{ marginTop: 16 }}>
           <Text style={s.txt}>Ao entregar, peça ao cliente o código de 4 dígitos:</Text>
@@ -224,17 +224,17 @@ export default function EntregadorScreen() {
             style={{ borderWidth: 1, borderColor: '#CCC', borderRadius: 10, padding: 12, fontSize: 24, letterSpacing: 8, textAlign: 'center', marginTop: 8, backgroundColor: '#FFF' }}
           />
           <TouchableOpacity style={[s.btn, { backgroundColor: '#1E88E5', marginTop: 10 }]} onPress={confirmarEntrega}>
-            <Text style={s.btnTxt}>✅ Confirmar entrega</Text>
+            <Text style={s.btnTxt}>Confirmar entrega</Text>
           </TouchableOpacity>
           {!chegouEm ? (
             <TouchableOpacity style={[s.btn, { backgroundColor: '#00897B', marginTop: 10 }]} onPress={cheguei}>
-              <Text style={s.btnTxt}>{ocupado ? 'Lendo GPS...' : '📍 Cheguei'}</Text>
+              <Text style={s.btnTxt}>{ocupado ? 'Lendo GPS...' : 'Cheguei'}</Text>
             </TouchableOpacity>
           ) : faltaSeg > 0 ? (
             <Text style={[s.txt, { marginTop: 12, marginBottom: 0 }]}>Cliente avisado. Espere {faltaTxt} antes de marcar ausência.</Text>
           ) : (
             <TouchableOpacity style={[s.btn, { backgroundColor: '#6D4C41', marginTop: 10 }]} onPress={clienteAusente}>
-              <Text style={s.btnTxt}>🚫 Cliente não apareceu</Text>
+              <Text style={s.btnTxt}>Cliente não apareceu</Text>
             </TouchableOpacity>
           )}
           <TouchableOpacity style={{ marginTop: 14, alignItems: 'center' }} onPress={clienteSemCodigo}>
@@ -246,7 +246,7 @@ export default function EntregadorScreen() {
       {token ? (
         <View style={{ alignSelf: 'stretch', marginTop: 24 }}>
           <TouchableOpacity style={[s.btn, { backgroundColor: '#F57C00' }]} onPress={() => setChatAberto(!chatAberto)}>
-            <Text style={s.btnTxt}>{chatAberto ? 'Fechar mensagens' : '💬 Mensagem para o cliente'}</Text>
+            <Text style={s.btnTxt}>{chatAberto ? 'Fechar mensagens' : 'Mensagem para o cliente'}</Text>
           </TouchableOpacity>
           {chatAberto && (
             <View style={{ marginTop: 12 }}>

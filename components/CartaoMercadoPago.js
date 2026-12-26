@@ -72,7 +72,7 @@ export default function CartaoMercadoPago({ pedidoId, chavePublica, valor, email
   return (
     <View style={st.fundo}>
       <View style={st.caixa}>
-        <Text style={st.titulo}>💳 Pagar com cartão</Text>
+        <Text style={st.titulo}>Pagar com cartão</Text>
         <Text style={st.valor}>R$ {Number(valor).toFixed(2).replace('.', ',')}</Text>
         <View style={{ flex: 1 }}>
           {Platform.OS === 'web' ? (
@@ -100,7 +100,7 @@ export default function CartaoMercadoPago({ pedidoId, chavePublica, valor, email
             </View>
           )}
         </View>
-        <Text style={st.seguro}>🔒 Os dados do cartão vão direto para o Mercado Pago.</Text>
+        <Text style={st.seguro}>Os dados do cartão vão direto para o Mercado Pago.</Text>
         <TouchableOpacity style={st.cancelar} onPress={onFechar} disabled={enviando}>
           <Text style={{ color: '#EA1D2C', fontWeight: 'bold' }}>Cancelar</Text>
         </TouchableOpacity>

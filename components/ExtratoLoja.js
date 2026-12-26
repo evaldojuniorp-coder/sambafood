@@ -49,7 +49,7 @@ export default function ExtratoLoja({ loja }) {
     const { ini, fim } = intervalo(periodo);
     const { data } = await supabase
       .from('pedidos')
-      .select('id, criado_em, status, metodo_pagamento, tipo_entrega, total_cliente, repasse_lojista, comissao_app, taxa_conveniencia, desconto_cupom, cupom_codigo, cupom_pago_por, perfis(nome), pedido_itens(id, nome_produto, quantidade, preco_unitario)')
+      .select('id, criado_em, status, metodo_pagamento, tipo_entrega, total_cliente, repasse_lojista, abatimento_divida, comissao_app, taxa_conveniencia, desconto_cupom, cupom_codigo, cupom_pago_por, perfis(nome), pedido_itens(id, nome_produto, quantidade, preco_unitario)')
       .eq('loja_id', loja.id)
       .eq('status', 'entregue')
       .gte('criado_em', ini.toISOString())
@@ -111,26 +111,26 @@ export default function ExtratoLoja({ loja }) {
       {carregando ? <ActivityIndicator color="#EA1D2C" style={{ marginTop: 20 }} /> : (
         <>
           <View style={st.card}>
-            <Text style={st.titulo}>📊 Resumo</Text>
+            <Text style={st.titulo}>Resumo</Text>
             <View style={st.linha}><Text style={st.txt}>Pedidos entregues</Text><Text style={st.valor}>{qtd}</Text></View>
             <View style={st.linha}><Text style={st.txt}>Faturamento</Text><Text style={st.valor}>R$ {fmt(bruto)}</Text></View>
             <View style={st.linha}><Text style={[st.txt, st.verde]}>Seu ganho líquido</Text><Text style={[st.valor, st.verde]}>R$ {fmt(liquido)}</Text></View>
-            <View style={st.linha}><Text style={st.txt}>💳 Pago online</Text><Text style={st.valor}>R$ {fmt(online)}</Text></View>
-            <View style={st.linha}><Text style={st.txt}>💵 Pago na entrega/retirada</Text><Text style={st.valor}>R$ {fmt(naEntrega)}</Text></View>
+            <View style={st.linha}><Text style={st.txt}>Pago online</Text><Text style={st.valor}>R$ {fmt(online)}</Text></View>
+            <View style={st.linha}><Text style={st.txt}>Pago na entrega/retirada</Text><Text style={st.valor}>R$ {fmt(naEntrega)}</Text></View>
             <View style={st.linha}><Text style={st.txt}>Ticket médio</Text><Text style={st.valor}>R$ {fmt(ticket)}</Text></View>
             <TouchableOpacity style={[st.btn, { backgroundColor: '#EA1D2C' }]} onPress={baixarPdf} disabled={gerandoPdf}>
-              <Text style={st.btnTxt}>{gerandoPdf ? 'Gerando PDF...' : '📄 Baixar PDF'}</Text>
+              <Text style={st.btnTxt}>{gerandoPdf ? 'Gerando PDF...' : 'Baixar PDF'}</Text>
             </TouchableOpacity>
             {qtd > 0 && (
               <TouchableOpacity style={st.btn} onPress={compartilharTexto}>
-                <Text style={st.btnTxt}>📤 Compartilhar extrato</Text>
+                <Text style={st.btnTxt}>Compartilhar extrato</Text>
               </TouchableOpacity>
             )}
           </View>
 
           {ranking.length > 0 && (
             <View style={st.card}>
-              <Text style={st.titulo}>🏆 Mais vendidos</Text>
+              <Text style={st.titulo}>Mais vendidos</Text>
               {ranking.slice(0, 10).map(([nome, v]) => (
                 <View key={nome} style={st.linha}>
                   <Text style={[st.txt, { flex: 1 }]}>{v.qtd}x {nome}</Text>
@@ -154,6 +154,7 @@ export default function ExtratoLoja({ loja }) {
                     <Text key={i.id} style={st.txt}>{i.quantidade}x {i.nome_produto} (R$ {fmt(i.preco_unitario)})</Text>
                   ))}
                   <Text style={[st.txt, st.verde, { marginTop: 4 }]}>Seu ganho: R$ {fmt(p.repasse_lojista)}</Text>
+                  {Number(p.abatimento_divida) > 0 && <Text style={st.txt}>Abatido da comissão pendente de entregas: R$ {fmt(p.abatimento_divida)}</Text>}
                 </View>
               )}
             </TouchableOpacity>

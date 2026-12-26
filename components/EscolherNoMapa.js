@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, Modal, Platform, StyleSheet, ActivityIndicator } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { WebView } from 'react-native-webview';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -86,7 +87,7 @@ export default function EscolherNoMapa({ visivel, inicial, onFechar, onConfirmar
         </View>
         <View style={[st.rodape, { paddingBottom: 14 + insets.bottom }]}>
           <View style={st.ruaBox}>
-            {buscando ? <ActivityIndicator size="small" color="#EA1D2C" /> : <Text style={{ fontSize: 18 }}>🏠</Text>}
+            {buscando ? <ActivityIndicator size="small" color="#EA1D2C" /> : <Ionicons name="location" size={20} color="#EA1D2C" />}
             <Text style={st.rua} numberOfLines={2}>{buscando ? 'Procurando o endereço...' : (rua || 'Local marcado no mapa')}</Text>
           </View>
           <TouchableOpacity style={st.btn} onPress={() => { if (ponto.current) onConfirmar({ ...ponto.current, rua }); }}>

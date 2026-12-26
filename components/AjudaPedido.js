@@ -71,7 +71,7 @@ export default function AjudaPedido({ pedido, ocorrencia, userId, onMudou }) {
     if (!recebi && !(await confirmar('Não recebeu?', 'O SambaFood vai analisar a entrega.', 'Não recebi'))) return;
     const { error } = await supabase.rpc('responder_entrega_analise', { p_pedido: pedido.id, p_recebi: recebi });
     if (error) return avisar('Ops', error.message);
-    avisar(recebi ? 'Bom apetite! 😋' : 'Em análise', recebi ? 'Pedido marcado como entregue.' : 'Vamos verificar e te avisar aqui.');
+    avisar(recebi ? 'Bom apetite!' : 'Em análise', recebi ? 'Pedido marcado como entregue.' : 'Vamos verificar e te avisar aqui.');
     onMudou && onMudou();
   }
 
@@ -87,7 +87,7 @@ export default function AjudaPedido({ pedido, ocorrencia, userId, onMudou }) {
   if (r && r.status === 'aguardando_cliente') {
     return (
       <View style={[s.box, { borderLeftColor: COR_STATUS.aguardando_cliente }]}>
-        <Text style={s.titulo}>🛵 Entrega em análise</Text>
+        <Text style={s.titulo}>Entrega em análise</Text>
         <Text style={s.txt}>O motoboy diz que entregou, mas ficou sem o código. Você recebeu o pedido?</Text>
         <View style={s.linha}>
           <TouchableOpacity style={[s.btn, { backgroundColor: cores.sucessoEscuro }]} onPress={() => respostaEntrega(true)}><Text style={s.btnTxt}>Recebi</Text></TouchableOpacity>
@@ -157,7 +157,7 @@ export default function AjudaPedido({ pedido, ocorrencia, userId, onMudou }) {
             const on = !!itens.find((y) => y.id === i.id);
             return (
               <TouchableOpacity key={i.id} style={s.opcao} onPress={() => alternarItem(i)}>
-                <Text style={s.opcaoTxt}>{on ? '☑' : '☐'}  {i.quantidade}x {i.nome_produto}</Text>
+                <Text style={s.opcaoTxt}>{on ? '' : ''}  {i.quantidade}x {i.nome_produto}</Text>
               </TouchableOpacity>
             );
           })}
@@ -168,7 +168,7 @@ export default function AjudaPedido({ pedido, ocorrencia, userId, onMudou }) {
           <View style={s.linha}>
             {fotos.map((u, k) => <Image key={k} source={{ uri: u }} style={s.foto} />)}
           </View>
-          <TouchableOpacity style={[s.btn, { backgroundColor: cores.info }]} onPress={escolherFoto}><Text style={s.btnTxt}>📷 Adicionar foto</Text></TouchableOpacity>
+          <TouchableOpacity style={[s.btn, { backgroundColor: cores.info }]} onPress={escolherFoto}><Text style={s.btnTxt}>Adicionar foto</Text></TouchableOpacity>
         </View>
       )}
       {motivo && (

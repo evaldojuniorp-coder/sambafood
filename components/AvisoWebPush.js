@@ -30,7 +30,7 @@ export default function AvisoWebPush({ papel }) {
 
   async function ativar() {
     const r = await ativarWebPush(papel);
-    if (r === 'ok') { setMsg('✅ Notificações ativadas neste aparelho.'); setTimeout(() => setModo(null), 2500); }
+    if (r === 'ok') { setMsg('Notificações ativadas neste aparelho.'); setTimeout(() => setModo(null), 2500); }
     else if (r === 'instalar') setModo('instalar');
     else if (r === 'negado') setMsg('Notificações bloqueadas. Libere nas configurações do navegador para este site.');
     else if (r === 'indisponivel') setMsg('Este navegador não recebe notificações. Tente o Chrome ou o Safari atualizado.');
@@ -39,11 +39,11 @@ export default function AvisoWebPush({ papel }) {
 
   const texto = modo === 'instalar'
     ? (papel === 'loja'
-      ? '📲 Adicione à Tela de Início para receber notificações de pedidos novos: toque em Compartilhar (□↑) e depois em "Adicionar à Tela de Início".'
-      : '📲 Adicione à Tela de Início para receber notificações: toque em Compartilhar (□↑) e depois em "Adicionar à Tela de Início".')
+      ? 'Adicione à Tela de Início para receber notificações de pedidos novos: toque em Compartilhar (□↑) e depois em "Adicionar à Tela de Início".'
+      : 'Adicione à Tela de Início para receber notificações: toque em Compartilhar (□↑) e depois em "Adicionar à Tela de Início".')
     : modo === 'ativar'
-      ? (papel === 'loja' ? '🔔 Receba aviso de pedido novo e mensagens, mesmo com o site fechado.' : '🔔 Receba aviso quando o pedido for aceito, sair para entrega e chegar.')
-      : '📲 Instale o SambaFood no seu celular para abrir mais rápido.';
+      ? (papel === 'loja' ? 'Receba aviso de pedido novo e mensagens, mesmo com o site fechado.' : 'Receba aviso quando o pedido for aceito, sair para entrega e chegar.')
+      : 'Instale o SambaFood no seu celular para abrir mais rápido.';
 
   return (
     <View style={st.faixa}>

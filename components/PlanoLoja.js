@@ -55,7 +55,7 @@ export default function PlanoLoja({ loja, escolhido, onEscolher, onAtualizar }) 
 
   return (
     <View style={st.card}>
-      <Text style={st.titulo}>📣 {loja ? 'Seu plano SambaFood' : 'Escolha seu plano'}</Text>
+      <Text style={st.titulo}>{loja ? 'Seu plano SambaFood' : 'Escolha seu plano'}</Text>
       {atual && <Text style={st.plano}>Plano {atual.nome}: {textoPlano(atual)}</Text>}
       {proximo && proximo.id !== loja?.plano_id && (
         <Text style={[st.txt, { color: '#F57C00', fontWeight: 'bold' }]}>A partir do dia 1: plano {proximo.nome}.</Text>

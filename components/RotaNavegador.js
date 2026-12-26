@@ -21,7 +21,7 @@ function htmlMapa(d) {
  #voz{position:absolute;z-index:999;bottom:12px;left:12px;background:#fff;color:#1B5E20;border:2px solid #1B5E20;border-radius:20px;padding:9px 14px;font:700 14px sans-serif}
  #seg{position:absolute;z-index:999;bottom:12px;right:12px;background:#EA1D2C;color:#fff;border:0;border-radius:20px;padding:10px 14px;font:600 14px sans-serif;display:none}
 </style></head><body>
-<div id="m"></div><div id="info"></div><div id="nav"></div><button id="voz" onclick="ligarVoz()">🔇 Ligar voz</button><button id="seg" onclick="seguir=true;this.style.display='none';if(moto)mapa.setView(moto.getLatLng(),17)">📍 Seguir a moto</button>
+<div id="m"></div><div id="info"></div><div id="nav"></div><button id="voz" onclick="ligarVoz()">Ligar voz</button><button id="seg" onclick="seguir=true;this.style.display='none';if(moto)mapa.setView(moto.getLatLng(),17)">📍 Seguir a moto</button>
 <script>
  var D=${JSON.stringify(d)}, mapa, moto, linha, ultimaRota=null, ultimaHora=0, seguir=true;
  function icone(e){return L.divIcon({className:'',html:'<div class="ic">'+e+'</div>',iconSize:[32,32],iconAnchor:[16,16]});}
@@ -34,7 +34,7 @@ function htmlMapa(d) {
  function distM(a,b){var R=6371000,t=Math.PI/180,x=(b[1]-a[1])*t*Math.cos((a[0]+b[0])/2*t),y=(b[0]-a[0])*t;return Math.sqrt(x*x+y*y)*R;}
  var passos=[],ip=1,falou={},voz=false;
  function falar(s){if(!voz)return;if(window.ReactNativeWebView){window.ReactNativeWebView.postMessage(JSON.stringify({tipo:'falar',texto:s}));return;}if(!window.speechSynthesis)return;try{speechSynthesis.cancel();var u=new SpeechSynthesisUtterance(s);u.lang='pt-BR';u.rate=1;speechSynthesis.speak(u);}catch(e){}}
- window.ligarVoz=function(){voz=!voz;document.getElementById('voz').textContent=voz?'🔊 Voz ligada':'🔇 Ligar voz';if(voz)falar('Navegação por voz ligada');else if(window.ReactNativeWebView)window.ReactNativeWebView.postMessage(JSON.stringify({tipo:'calar'}));else if(window.speechSynthesis)speechSynthesis.cancel();};
+ window.ligarVoz=function(){voz=!voz;document.getElementById('voz').textContent=voz?'Voz ligada':'Ligar voz';if(voz)falar('Navegação por voz ligada');else if(window.ReactNativeWebView)window.ReactNativeWebView.postMessage(JSON.stringify({tipo:'calar'}));else if(window.speechSynthesis)speechSynthesis.cancel();};
  function frase(s){var m=s.maneuver||{},mod=m.modifier||'',ty=m.type||'',rua=s.name?' na '+s.name:'';
   if(ty==='arrive')return 'Você chegou ao destino';
   if(ty==='roundabout'||ty==='rotary')return 'Na rotatória, pegue a '+(m.exit||1)+'ª saída'+rua;
@@ -44,7 +44,7 @@ function htmlMapa(d) {
  function guiar(lat,lng){if(!passos.length)return;var el=document.getElementById('nav');
   while(ip<passos.length-1&&distM([lat,lng],passos[ip].loc)<25)ip++;
   var s=passos[ip],d=distM([lat,lng],s.loc),txt=frase(s);
-  if(ip===passos.length-1&&d<30){el.innerHTML='🏁 Você chegou!';el.style.display='block';if(!falou['c'])falar('Você chegou ao destino');falou['c']=1;return;}
+  if(ip===passos.length-1&&d<30){el.innerHTML='Você chegou!';el.style.display='block';if(!falou['c'])falar('Você chegou ao destino');falou['c']=1;return;}
   var dt=d>=1000?(d/1000).toFixed(1).replace('.',',')+' km':(Math.round(d/10)*10)+' m';
   el.innerHTML=seta(s)+' '+txt+'<small>em '+dt+'</small>';el.style.display='block';document.getElementById('info').style.top='70px';
   var k=ip+'';if(d<220&&d>70&&!falou[k+'a']){falou[k+'a']=1;falar('Em '+(Math.round(d/50)*50)+' metros, '+txt.toLowerCase());}
@@ -61,7 +61,7 @@ function htmlMapa(d) {
    if(linha) linha.setLatLngs(pts); else linha=L.polyline(pts,{color:'#1E88E5',weight:6,opacity:.85}).addTo(mapa);
    passos=(r.legs&&r.legs[0]?r.legs[0].steps:[]).map(function(s){return {maneuver:s.maneuver,name:s.name,loc:[s.maneuver.location[1],s.maneuver.location[0]]};});ip=1;falou={};guiar(lat,lng);
    var i=document.getElementById('info'); i.style.display='block';
-   i.textContent='🏠 Faltam '+(r.distance/1000).toFixed(1).replace('.',',')+' km • cerca de '+Math.max(1,Math.round(r.duration/60))+' min';
+   i.textContent='Faltam '+(r.distance/1000).toFixed(1).replace('.',',')+' km • cerca de '+Math.max(1,Math.round(r.duration/60))+' min';
   }).catch(function(){});
  }
  window.receberPos=function(p){
@@ -113,7 +113,7 @@ export default function RotaNavegador({ destino, pos }) {
   const alvo = destino.cliente_lat ? `${destino.cliente_lat},${destino.cliente_lng}` : encodeURIComponent(destino.endereco_entrega || '');
   return (
     <View style={st.caixa}>
-      {destino.endereco_entrega ? <Text style={st.end}>🏠 {destino.endereco_entrega}</Text> : null}
+      {destino.endereco_entrega ? <Text style={st.end}>{destino.endereco_entrega}</Text> : null}
       {html ? (Platform.OS === 'web'
         ? React.createElement('iframe', {
           ref: frame, srcDoc: html, title: 'Rota da entrega',
@@ -134,7 +134,7 @@ export default function RotaNavegador({ destino, pos }) {
           </View>
         )) : null}
       <TouchableOpacity style={st.btn} onPress={() => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${alvo}&travelmode=driving`)}>
-        <Text style={st.btnTxt}>🗺️ Abrir no Google Maps (opcional)</Text>
+        <Text style={st.btnTxt}>Abrir no Google Maps (opcional)</Text>
       </TouchableOpacity>
       <Text style={st.dica}>{Platform.OS === 'web'
         ? 'Toque em "Ligar voz" no mapa para ouvir as instruções. Fique nesta página para o cliente ver você ao vivo; se abrir o Google Maps, a localização pausa até você voltar.'
