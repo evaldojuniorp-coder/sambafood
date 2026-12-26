@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
-  ScrollView, Alert, ActivityIndicator, Linking, Switch, Image, Share, Clipboard,
+  ScrollView, Alert, ActivityIndicator, Linking, Switch, Image, Share, Clipboard, Platform,
 } from 'react-native';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
@@ -12,6 +12,7 @@ import OcorrenciasLoja from '../components/OcorrenciasLoja';
 import { copiar, compartilhar } from '../lib/compartilhar';
 import { avisar, confirmar } from '../lib/avisar';
 import { registrarAvisosLoja, desligarAvisosLoja } from '../lib/notificacoes';
+import { tocarAlertaPedido, liberarSomWeb } from '../lib/somPedido';
 import ChatPedido from '../components/ChatPedido';
 import ComoFuncionaCobranca from '../components/ComoFuncionaCobranca';
 import PlanoLoja from '../components/PlanoLoja';
@@ -26,6 +27,9 @@ const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const HORARIOS_PADRAO = Object.fromEntries(DIAS.map((_, i) => [String(i), { abre: '18:00', fecha: '23:00', fechado: false }]));
 
 const MOTIVOS_RECUSA = ['Acabou um item do pedido', 'Loja muito cheia agora', 'Endereço fora da área', 'Loja vai fechar'];
+const MOTIVOS_EM_ROTA = ['Motoboy não conseguiu entregar', 'Cliente não atendeu', 'Endereço não encontrado', 'Problema com o pedido'];
+const MINUTOS_ACEITE = 8; // sem aceite nesse tempo, o pedido cancela sozinho (banco)
+const PAUSAS = [[15, '15 min'], [30, '30 min'], [60, '1 hora']];
 const dataBR = (iso) => {
   const d = new Date(new Date(iso).getTime() - 3 * 3600 * 1000);
   return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
@@ -94,6 +98,54 @@ export default function LojistaScreen() {
   const [acertosLoja, setAcertosLoja] = useState([]);
 
   useEffect(() => { iniciar(); }, []);
+
+  // ---- Pedidos esperando aceite: contador, som e relógio do prazo ----
+  const pendentes = pedidos.filter((p) => p.status === 'pendente');
+  const [agora, setAgora] = useState(Date.now());
+  const vistos = useRef(null);
+  useEffect(() => {
+    const t = setInterval(() => setAgora(Date.now()), 15000);
+    // Navegador só toca som depois de um toque na tela
+    if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('pointerdown', liberarSomWeb);
+    return () => {
+      clearInterval(t);
+      if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('pointerdown', liberarSomWeb);
+    };
+  }, []);
+  useEffect(() => {
+    const ids = pendentes.map((p) => p.id);
+    if (vistos.current === null) { vistos.current = new Set(ids); return; } // primeira carga: sem som
+    const novos = ids.filter((id) => !vistos.current.has(id));
+    vistos.current = new Set(ids);
+    // No celular o aviso do servidor já toca na chegada; na web, toca aqui
+    if (novos.length && Platform.OS === 'web') tocarAlertaPedido(ids.length);
+  }, [pedidos]);
+  useEffect(() => {
+    if (!pendentes.length) return undefined;
+    const t = setInterval(() => tocarAlertaPedido(pendentes.length), 45000); // lembra a cada 45 s
+    return () => clearInterval(t);
+  }, [pendentes.length]);
+  const minutosRestantes = (p) => {
+    const base = new Date(p.recebido_em || p.criado_em).getTime();
+    return Math.max(0, Math.ceil((base + MINUTOS_ACEITE * 60000 - agora) / 60000));
+  };
+  const pausadaAte = loja?.pausada_ate && new Date(loja.pausada_ate).getTime() > agora ? new Date(loja.pausada_ate) : null;
+  async function pausar(min) {
+    const ate = min ? new Date(Date.now() + min * 60000).toISOString() : null;
+    const { error } = await supabase.from('lojas').update({ pausada_ate: ate }).eq('id', loja.id);
+    if (error) return avisar('Erro', error.message);
+    setLoja({ ...loja, pausada_ate: ate });
+    setAgora(Date.now());
+  }
+  async function trocarMotoboy(p) {
+    const ok = await confirmar('Trocar o motoboy?', 'O link do motoboy atual para de funcionar e você manda o pedido para outro pelo WhatsApp.', 'Trocar');
+    if (!ok) return;
+    const { data: token, error } = await supabase.rpc('trocar_entregador', { p_pedido: p.id });
+    if (error || !token) return avisar('Não deu para trocar', error?.message || 'Tente de novo.');
+    carregarPedidos(loja.id);
+    if (p.status === 'saiu_entrega') enviarParaMotoboy({ ...p, token_entregador: token });
+    else avisar('Motoboy trocado', 'Quando o pedido sair, toque em "📲 Motoboy" para mandar ao novo motoboy.');
+  }
 
   async function iniciar() {
     const { data: { user } } = await supabase.auth.getUser();
@@ -446,12 +498,24 @@ export default function LojistaScreen() {
       <View style={s.tabs}>
         {['pedidos', 'extrato', 'cardapio', 'cupons', 'contato', 'config'].map((t) => (
           <TouchableOpacity key={t} style={[s.tab, aba === t && s.tabAtiva]} onPress={() => { setAba(t); setConversaAberta(null); setChatPedido(null); if (t === 'contato' && loja) carregarConversas(loja.id); }}>
+            {t === 'pedidos' ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={[s.tabTxt, aba === t && s.tabTxtAtiva]}>Pedidos</Text>
+                {pendentes.length > 0 && <View style={s.bolha}><Text style={s.bolhaTxt}>{pendentes.length}</Text></View>}
+              </View>
+            ) : (
             <Text style={[s.tabTxt, aba === t && s.tabTxtAtiva]}>
               {{ pedidos: 'Pedidos', extrato: 'Extrato', cardapio: 'Cardápio', cupons: 'Cupons', contato: `Contato${conversas.filter((c) => c.responder).length ? ` (${conversas.filter((c) => c.responder).length})` : ''}`, config: 'Loja' }[t]}
             </Text>
+            )}
           </TouchableOpacity>
         ))}
       </View>
+      {pendentes.length > 0 && (aba !== 'pedidos' || chatPedido) && (
+        <TouchableOpacity style={s.faixaPendente} onPress={() => { setAba('pedidos'); setChatPedido(null); setConversaAberta(null); }}>
+          <Text style={s.faixaPendenteTxt}>🔔 {pendentes.length === 1 ? '1 pedido esperando aceite' : `${pendentes.length} pedidos esperando aceite`}. Toque para ver.</Text>
+        </TouchableOpacity>
+      )}
 
       <ScrollView contentContainerStyle={s.scroll}>
         {aba === 'pedidos' && chatPedido && (
@@ -466,6 +530,25 @@ export default function LojistaScreen() {
         {aba === 'pedidos' && !chatPedido && loja && (
           <View style={s.card}>
             <Text style={s.titulo}>🕒 Movimento agora</Text>
+            {pausadaAte ? (
+              <View style={[s.boxItens, { backgroundColor: '#FFF3E0', marginTop: 6 }]}>
+                <Text style={[s.txt, { fontWeight: 'bold', color: '#E65100', marginTop: 0 }]}>⏸️ Pausada até {String(pausadaAte.getHours()).padStart(2, '0')}:{String(pausadaAte.getMinutes()).padStart(2, '0')}. Clientes não conseguem pedir agora.</Text>
+                <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#2E7D32', marginTop: 8 }]} onPress={() => pausar(0)}>
+                  <Text style={s.txtBranco}>▶️ Voltar a receber pedidos</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={{ marginTop: 6 }}>
+                <Text style={s.txt}>Cozinha cheia? Pause os pedidos novos (volta sozinho):</Text>
+                <View style={s.rowGap}>
+                  {PAUSAS.map(([m, rotulo]) => (
+                    <TouchableOpacity key={m} style={[s.btnTipo, { borderColor: '#E65100' }]} onPress={() => pausar(m)}>
+                      <Text style={[s.txtEscuro, { color: '#E65100' }]}>⏸️ {rotulo}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            )}
             <Text style={s.txt}>Preparo: {loja.tempo_preparo_min ?? 30} min{loja.tempo_extra_min ? ` + ${loja.tempo_extra_min} min (cheio)` : ''}. O cliente vê o tempo atualizado na hora.</Text>
             <View style={s.rowGap}>
               {[[0, 'Normal'], [10, '+10 min'], [20, '+20 min']].map(([v, rotulo]) => (
@@ -490,6 +573,11 @@ export default function LojistaScreen() {
                 <Text style={s.titulo}>Pedido #{p.id.slice(0, 6).toUpperCase()}</Text>
                 <Text style={s.badge}>{p.status.toUpperCase()}</Text>
               </View>
+              {p.status === 'pendente' && (
+                <Text style={[s.txt, { fontWeight: 'bold', color: '#C62828' }]}>
+                  ⏰ {minutosRestantes(p) > 0 ? `Aceite em até ${minutosRestantes(p)} min ou o pedido cancela sozinho.` : 'Prazo de aceite acabando. Aceite agora.'}
+                </Text>
+              )}
               <Text style={s.txt}>👤 {p.perfis?.nome}</Text>
               <View style={s.rowGap}>
                 <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#F57C00' }]} onPress={() => setChatPedido(p)}>
@@ -515,7 +603,7 @@ export default function LojistaScreen() {
               {recusando === p.id && (
                 <View style={[s.boxItens, { marginTop: 8 }]}>
                   <Text style={[s.txt, { fontWeight: 'bold' }]}>Por que vai {p.status === 'pendente' ? 'recusar' : 'cancelar'}?{p.pago_online ? ' O cliente recebe o dinheiro de volta.' : ''}</Text>
-                  {MOTIVOS_RECUSA.map((m) => (
+                  {(p.status === 'saiu_entrega' ? MOTIVOS_EM_ROTA : MOTIVOS_RECUSA).map((m) => (
                     <TouchableOpacity key={m} style={[s.btnPeq, { backgroundColor: '#C62828', marginTop: 6 }]} onPress={() => recusarPedido(p, m)} disabled={!!enviandoRecusa}>
                       <Text style={s.txtBranco}>{enviandoRecusa === p.id ? 'Cancelando...' : m}</Text>
                     </TouchableOpacity>
@@ -526,7 +614,7 @@ export default function LojistaScreen() {
                 </View>
               )}
               <View style={s.rowGap}>
-                {['pendente', 'preparo'].includes(p.status) && recusando !== p.id && (
+                {['pendente', 'preparo', 'saiu_entrega'].includes(p.status) && recusando !== p.id && (
                   <TouchableOpacity style={[s.btnAcao, { backgroundColor: '#757575' }]} onPress={() => setRecusando(p.id)}>
                     <Text style={s.txtBranco}>{p.status === 'pendente' ? 'Recusar' : 'Cancelar'}</Text>
                   </TouchableOpacity>
@@ -548,16 +636,22 @@ export default function LojistaScreen() {
                         <Text style={s.txtBranco}>📲 Motoboy</Text>
                       </TouchableOpacity>
                     )}
+                    {p.tipo_entrega !== 'retirada' && (
+                      <TouchableOpacity style={[s.btnAcao, { backgroundColor: '#6D4C41' }]} onPress={() => trocarMotoboy(p)}>
+                        <Text style={s.txtBranco}>🔄 Trocar motoboy</Text>
+                      </TouchableOpacity>
+                    )}
                     {p.tipo_entrega === 'retirada' ? (
                       <TouchableOpacity style={[s.btnAcao, { backgroundColor: '#1E88E5' }]} onPress={() => supabase.from('pedidos').update({ status: 'entregue' }).eq('id', p.id).then(() => { carregarPedidos(loja.id); carregarLoja(userId); })}>
                         <Text style={s.txtBranco}>Concluir</Text>
                       </TouchableOpacity>
-                    ) : (
-                      <Text style={[s.txt, { flex: 1 }]}>O motoboy finaliza com o código que o cliente passa na entrega.</Text>
-                    )}
+                    ) : null}
                   </>
                 )}
               </View>
+              {p.status === 'saiu_entrega' && p.tipo_entrega !== 'retirada' && (
+                <Text style={s.txt}>O motoboy finaliza com o código que o cliente passa na entrega.</Text>
+              )}
             </View>
           ))
         )}
@@ -684,7 +778,10 @@ export default function LojistaScreen() {
                       <Text style={s.txt}>{prod.descricao}</Text>
                       <Text style={s.preco}>R$ {Number(prod.preco).toFixed(2)}</Text>
                     </View>
-                    <Switch value={prod.disponivel} onValueChange={() => supabase.from('produtos').update({ disponivel: !prod.disponivel }).eq('id', prod.id).then(() => carregarProdutos(loja.id))} />
+                    <View style={{ alignItems: 'center' }}>
+                      <Switch value={prod.disponivel} onValueChange={() => supabase.from('produtos').update({ disponivel: !prod.disponivel }).eq('id', prod.id).then(() => carregarProdutos(loja.id))} />
+                      <Text style={{ fontSize: 11, fontWeight: 'bold', color: prod.disponivel ? '#2E7D32' : '#C62828' }}>{prod.disponivel ? 'Disponível' : 'ESGOTADO'}</Text>
+                    </View>
                   </View>
                   <View style={s.rowGap}>
                     <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#555' }]} onPress={() => { setEditandoId(prod.id); setProdNome(prod.nome); setProdDesc(prod.descricao || ''); setProdPreco(String(prod.preco)); setProdCategoria(prod.categoria || 'Geral'); setProdImagem(prod.imagem_url || null); }}>
@@ -974,6 +1071,10 @@ const s = StyleSheet.create({
   tabs: { flexDirection: 'row', backgroundColor: '#FFF', elevation: 2 },
   tab: { flex: 1, paddingVertical: 14, paddingHorizontal: 2, alignItems: 'center', borderBottomWidth: 3, borderBottomColor: 'transparent' },
   tabAtiva: { borderBottomColor: '#EA1D2C' },
+  bolha: { backgroundColor: '#EA1D2C', borderRadius: 10, minWidth: 18, height: 18, paddingHorizontal: 5, marginLeft: 4, alignItems: 'center', justifyContent: 'center' },
+  bolhaTxt: { color: '#FFF', fontSize: 11, fontWeight: 'bold' },
+  faixaPendente: { backgroundColor: '#EA1D2C', paddingVertical: 10, paddingHorizontal: 12 },
+  faixaPendenteTxt: { color: '#FFF', fontWeight: 'bold', textAlign: 'center' },
   tabTxt: { fontWeight: '600', color: '#666', fontSize: 11, textAlign: 'center' },
   tabTxtAtiva: { color: '#EA1D2C', fontWeight: 'bold' },
   scroll: { padding: 16, paddingBottom: 40 },
@@ -981,7 +1082,7 @@ const s = StyleSheet.create({
   card: { backgroundColor: '#FFF', borderRadius: 12, padding: 16, marginBottom: 14, elevation: 2 },
   titulo: { fontSize: 17, fontWeight: 'bold', color: '#222', marginBottom: 6 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
-  rowGap: { flexDirection: 'row', gap: 10, marginTop: 8 },
+  rowGap: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 8 },
   badge: { backgroundColor: '#FFE5E7', color: '#EA1D2C', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, fontWeight: 'bold', fontSize: 12 },
   txt: { color: '#555', fontSize: 14, marginBottom: 4 },
   verde: { color: '#2E7D32', fontWeight: 'bold', fontSize: 14, marginTop: 4 },

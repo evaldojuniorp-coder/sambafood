@@ -364,7 +364,7 @@ export default function ClienteScreen() {
     const termo = `%${t}%`;
     const [{ data: ls }, { data: ps }] = await Promise.all([
       supabase.from('lojas').select(COLUNAS_LOJA).eq('ativa', true).or(`nome.ilike.${termo},categoria.ilike.${termo}`).limit(20),
-      supabase.from('produtos').select('*, lojas(id, nome, aberta, ativa, mp_conectado, entrega_bloqueada, horario_auto, horario_abre, horario_fecha, horarios, mensalidade_status, teste_ate, mensalidade_paga_ate)').eq('disponivel', true)
+      supabase.from('produtos').select('*, lojas(id, nome, aberta, ativa, mp_conectado, entrega_bloqueada, horario_auto, horario_abre, horario_fecha, horarios, pausada_ate, mensalidade_status, teste_ate, mensalidade_paga_ate)').eq('disponivel', true)
         .or(`nome.ilike.${termo},descricao.ilike.${termo},categoria.ilike.${termo}`).limit(40),
     ]);
     if (ultimaBusca.current !== t) return; // chegou resposta de uma busca antiga

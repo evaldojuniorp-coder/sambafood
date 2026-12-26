@@ -1,7 +1,7 @@
 // Cancela um pedido e, se foi pago pelo app, devolve o dinheiro ao cliente (estorno no Mercado Pago).
 // Quem pode:
 //   cliente  -> enquanto a loja não aceitou (aguardando_pagamento ou pendente)
-//   loja     -> recusar (pendente) ou cancelar em preparo, com motivo
+//   loja     -> recusar (pendente) ou cancelar em preparo / saiu para entrega, com motivo
 //   admin    -> qualquer pedido ainda não entregue
 // body: { pedidoId, motivo }
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
@@ -42,7 +42,7 @@ Deno.serve(async (req) => {
 
     let quem = '';
     if (ehAdmin && !['entregue', 'cancelado'].includes(p.status)) quem = 'admin';
-    else if (ehLoja && ['pendente', 'preparo'].includes(p.status)) quem = 'loja';
+    else if (ehLoja && ['pendente', 'preparo', 'saiu_entrega'].includes(p.status)) quem = 'loja';
     else if (ehCliente && ['aguardando_pagamento', 'pendente'].includes(p.status)) quem = 'cliente';
     if (!quem) {
       if (ehCliente && ['preparo', 'saiu_entrega'].includes(p.status)) {
