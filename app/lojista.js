@@ -106,6 +106,8 @@ export default function LojistaScreen() {
   const pendentes = pedidos.filter((p) => p.status === 'pendente');
   const [agora, setAgora] = useState(Date.now());
   const vistos = useRef(null);
+  const rolagem = useRef(null);
+  const [duplicando, setDuplicando] = useState(null);
   useEffect(() => {
     const t = setInterval(() => setAgora(Date.now()), 15000);
     // Navegador só toca som depois de um toque na tela
@@ -426,6 +428,19 @@ export default function LojistaScreen() {
     setProdNome(''); setProdDesc(''); setProdPreco(''); setProdImagem(null);
   }
 
+  // Duplicar: copia o produto com tamanhos, sabores, massas, bordas e adicionais, e abre a cópia para trocar o nome
+  async function duplicarProduto(prod) {
+    setDuplicando(prod.id);
+    const { data: novoId, error } = await supabase.rpc('duplicar_produto', { p_produto: prod.id, p_nome: null });
+    setDuplicando(null);
+    if (error) return avisar('Não deu para duplicar', error.message);
+    await carregarProdutos(loja.id);
+    setEditandoId(novoId); setProdNome(`${prod.nome} (cópia)`); setProdDesc(prod.descricao || ''); setProdPreco(String(prod.preco));
+    setProdCategoria(prod.categoria || 'Geral'); setProdImagem(prod.imagem_url || null);
+    rolagem.current?.scrollTo?.({ y: 0, animated: true });
+    avisar('Cópia criada', 'Troque o nome (ex.: Pizza Portuguesa), a foto e a descrição, e toque em Salvar. Em pizza, confira se o sabor novo está na lista de sabores.');
+  }
+
   async function salvarProduto() {
     if (!prodNome || !prodPreco) return avisar('Atenção', 'Informe nome e preço.');
     setSalvandoProduto(true);
@@ -520,7 +535,7 @@ export default function LojistaScreen() {
         </TouchableOpacity>
       )}
 
-      <ScrollView contentContainerStyle={s.scroll}>
+      <ScrollView ref={rolagem} contentContainerStyle={s.scroll}>
         {aba === 'pedidos' && chatPedido && (
           <ChatPedido
             pedidoId={chatPedido.id}
@@ -792,6 +807,9 @@ export default function LojistaScreen() {
                   <View style={s.rowGap}>
                     <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#555' }]} onPress={() => { setEditandoId(prod.id); setProdNome(prod.nome); setProdDesc(prod.descricao || ''); setProdPreco(String(prod.preco)); setProdCategoria(prod.categoria || 'Geral'); setProdImagem(prod.imagem_url || null); }}>
                       <Text style={s.txtBranco}>Editar</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#1E88E5' }]} disabled={duplicando === prod.id} onPress={() => duplicarProduto(prod)}>
+                      <Text style={s.txtBranco}>{duplicando === prod.id ? 'Duplicando...' : 'Duplicar'}</Text>
                     </TouchableOpacity>
                     <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#C62828' }]} onPress={() => supabase.from('produtos').delete().eq('id', prod.id).then(() => carregarProdutos(loja.id))}>
                       <Text style={s.txtBranco}>Excluir</Text>
