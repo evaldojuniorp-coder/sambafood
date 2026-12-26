@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
-  ScrollView, Alert, ActivityIndicator, Switch,
+  ScrollView, Alert, ActivityIndicator, Switch, Image,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
@@ -9,6 +9,8 @@ import { textoPlano } from '../components/PlanoLoja';
 import { COLUNAS_LOJA, mensalidadeEmDia, DIAS_TOLERANCIA } from '../lib/lojas';
 import { avisar, confirmar } from '../lib/avisar';
 import OcorrenciasAdmin from '../components/OcorrenciasAdmin';
+import { Ionicons } from '@expo/vector-icons';
+import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
 
 // Datas no horário de Brasília (UTC-3, sem horário de verão)
 const hojeBR = () => new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
@@ -33,27 +35,42 @@ function planoPorFaturamento(planos, valor) {
 
 // Situação da mensalidade para o admin (mesma lógica de mensalidadeEmDia em lib/lojas.js)
 function situacaoMensalidade(l, cobrancaLigada) {
-  if (!cobrancaLigada) return { texto: 'Cobrança desligada', cor: '#555' };
+  if (!cobrancaLigada) return { texto: 'Cobrança desligada', cor: cores.textoMedio };
   const hoje = hojeBR();
   const status = l.mensalidade_status || 'teste';
   const emDia = mensalidadeEmDia(l, true);
-  if (status === 'cancelada') return { texto: 'Cancelada', cor: '#C62828' };
+  if (status === 'cancelada') return { texto: 'Cancelada', cor: cores.erro };
   if (status === 'teste') {
-    if (!l.teste_ate || l.teste_ate >= hoje) return { texto: l.teste_ate ? `Em teste até ${br(l.teste_ate)}` : 'Em teste', cor: '#1565C0' };
-    return { texto: `Teste acabou há ${diasEntre(l.teste_ate, hoje)} dias (fora do app)`, cor: '#C62828' };
+    if (!l.teste_ate || l.teste_ate >= hoje) return { texto: l.teste_ate ? `Em teste até ${br(l.teste_ate)}` : 'Em teste', cor: cores.info };
+    return { texto: `Teste acabou há ${diasEntre(l.teste_ate, hoje)} dias (fora do app)`, cor: cores.erro };
   }
-  if (!l.mensalidade_paga_ate) return { texto: status === 'ativa' ? 'Em dia' : 'Atrasada', cor: status === 'ativa' ? '#2E7D32' : '#C62828' };
-  if (l.mensalidade_paga_ate >= hoje && status === 'ativa') return { texto: `Em dia até ${br(l.mensalidade_paga_ate)}`, cor: '#2E7D32' };
+  if (!l.mensalidade_paga_ate) return { texto: status === 'ativa' ? 'Em dia' : 'Atrasada', cor: status === 'ativa' ? cores.sucesso : cores.erro };
+  if (l.mensalidade_paga_ate >= hoje && status === 'ativa') return { texto: `Em dia até ${br(l.mensalidade_paga_ate)}`, cor: cores.sucesso };
   const atraso = Math.max(0, diasEntre(l.mensalidade_paga_ate, hoje));
   return {
     texto: `Atrasada ${atraso} ${atraso === 1 ? 'dia' : 'dias'}${emDia ? ` (ainda no app, tolerância de ${DIAS_TOLERANCIA} dias)` : ' (fora do app)'}`,
-    cor: emDia ? '#F57C00' : '#C62828',
+    cor: emDia ? cores.alerta : cores.erro,
   };
+}
+
+// Cartão com chave liga/desliga (só visual)
+function Interruptor({ icone, titulo, valor, onMudar, children }) {
+  return (
+    <View style={s.card}>
+      <View style={s.linhaEntre}>
+        <View style={s.iconeCaixa}><Ionicons name={icone} size={20} color={cores.primaria} /></View>
+        <Text style={[s.titulo, { flex: 1, marginBottom: 0 }]}>{titulo}</Text>
+        <Switch value={valor} onValueChange={onMudar} />
+      </View>
+      <View style={{ marginTop: espaco.sm }}>{children}</View>
+    </View>
+  );
 }
 
 export default function AdminScreen() {
   const router = useRouter();
   const [carregando, setCarregando] = useState(true);
+  const [aba, setAba] = useState('geral');
   const [lojas, setLojas] = useState([]);
   const [cupons, setCupons] = useState([]);
   const [planos, setPlanos] = useState([]);
@@ -275,162 +292,245 @@ export default function AdminScreen() {
     carregarDados();
   }
 
-  if (carregando) return <View style={s.centro}><ActivityIndicator size="large" color="#EA1D2C" /></View>;
+  if (carregando) return <View style={s.centro}><ActivityIndicator size="large" color={cores.primaria} /></View>;
 
+  const totalMes = Object.values(faturamento).reduce((a, f) => a + f.mes, 0);
+  const totalAnterior = Object.values(faturamento).reduce((a, f) => a + f.anterior, 0);
+  const lojasAtivas = lojas.filter((l) => l.ativa).length;
+  const acertosAbertos = lojas.filter((l) => Number(l.saldo_carteira)).length;
+  const cuponsAtivos = cupons.filter((c) => c.ativo).length;
+  const ABAS = [
+    { id: 'geral', rotulo: 'Geral', icone: 'speedometer-outline', iconeAtivo: 'speedometer' },
+    { id: 'lojas', rotulo: 'Lojas', icone: 'storefront-outline', iconeAtivo: 'storefront', badge: acertosAbertos },
+    { id: 'repasses', rotulo: 'Repasses', icone: 'swap-horizontal-outline', iconeAtivo: 'swap-horizontal' },
+    { id: 'cupons', rotulo: 'Cupons', icone: 'pricetag-outline', iconeAtivo: 'pricetag' },
+  ];
+  const corSaldo = (v) => (v > 0 ? cores.erro : v < 0 ? cores.sucesso : cores.textoMedio);
   return (
-    <ScrollView contentContainerStyle={s.scroll}>
-      <OcorrenciasAdmin />
-      <View style={[s.card, { backgroundColor: '#1B5E20' }]}>
-        <Text style={{ color: '#C8E6C9', fontWeight: 'bold' }}>FATURAMENTO DAS LOJAS NO MÊS</Text>
-        <Text style={{ color: '#FFF', fontSize: 32, fontWeight: 'bold', marginTop: 4 }}>
-          R$ {fmt(Object.values(faturamento).reduce((a, f) => a + f.mes, 0))}
-        </Text>
-        <Text style={{ color: '#C8E6C9', marginTop: 4 }}>
-          Mês passado: R$ {fmt(Object.values(faturamento).reduce((a, f) => a + f.anterior, 0))} • pedidos entregues
-        </Text>
-      </View>
-
-      <View style={s.card}>
-        <Text style={s.titulo}>Criar Cupom do SambaFood (você paga)</Text>
-        <TextInput style={s.input} placeholder="Código (ex: SAMBA10)" autoCapitalize="characters" value={codigo} onChangeText={setCodigo} />
-        <View style={s.rowGap}>
-          <TextInput style={[s.input, { flex: 1 }]} placeholder="Desconto (R$)" keyboardType="decimal-pad" value={desconto} onChangeText={setDesconto} />
-          <TextInput style={[s.input, { flex: 1 }]} placeholder="Pedido Mín (R$)" keyboardType="decimal-pad" value={minimo} onChangeText={setMinimo} />
+    <View style={s.container}>
+      <View style={s.tabs}>
+        <View style={s.tabsInner}>
+          {ABAS.map((t) => {
+            const ativa = aba === t.id;
+            return (
+              <TouchableOpacity key={t.id} style={[s.tab, ativa && s.tabAtiva]} onPress={() => setAba(t.id)}>
+                <View>
+                  <Ionicons name={ativa ? t.iconeAtivo : t.icone} size={21} color={ativa ? cores.primaria : cores.textoSuave} />
+                  {t.badge > 0 && <View style={s.bolha}><Text style={s.bolhaTxt}>{t.badge}</Text></View>}
+                </View>
+                <Text style={[s.tabTxt, ativa && s.tabTxtAtiva]}>{t.rotulo}</Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
-        <TextInput style={s.input} placeholder="Seu orçamento máximo para este cupom (R$)" keyboardType="decimal-pad" value={verba} onChangeText={setVerba} />
-        <TouchableOpacity style={s.btnPrincipal} onPress={criarCupom}>
-          <Text style={s.txtBranco}>Ativar Cupom</Text>
-        </TouchableOpacity>
       </View>
 
-      <View style={s.card}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Text style={[s.titulo, { flex: 1 }]}>Só mostrar lojas com Mercado Pago</Text>
-          <Switch value={exigirMp} onValueChange={trocarExigirMp} />
-        </View>
-        <Text style={s.txt}>{exigirMp ? 'Ligado: loja sem Mercado Pago não aparece para os clientes.' : 'Desligado: bom para testes. Ligue quando começar o piloto.'}</Text>
-      </View>
-
-
-      <View style={s.card}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Text style={[s.titulo, { flex: 1 }]}>Indique um vizinho</Text>
-          <Switch value={indicacaoAtiva} onValueChange={trocarIndicacao} />
-        </View>
-        <Text style={s.txt}>
-          {indicacaoAtiva
-            ? `Ligado: o vizinho ganha R$ ${fmt(indicacaoValor)} no primeiro pedido (mínimo R$ ${fmt(indicacaoMinimo)}); quem indicou ganha R$ ${fmt(indicacaoValor)} quando o pedido é entregue. Quem paga é o SambaFood.`
-            : 'Desligado: ninguém consegue usar um código novo. Os cupons já gerados continuam valendo.'}
-        </Text>
-        <Text style={[s.txt, { marginTop: 6 }]}>
-          {indicacoes.total} indicado(s) • {indicacoes.recompensados} já renderam o cupom • limite de {indicacaoMax} por pessoa
-        </Text>
-      </View>
-
-      <Text style={s.secao}>Repasses por dia (Pix)</Text>
-      {repasses.length === 0 ? (
-        <Text style={s.txt}>Nenhuma loja cadastrada.</Text>
-      ) : repasses.map((r) => (
-        <View key={r.loja_id} style={s.card}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={s.titulo}>{r.nome}</Text>
-            <Text style={{ fontWeight: 'bold', color: r.saldo > 0 ? '#C62828' : r.saldo < 0 ? '#2E7D32' : '#555' }}>
-              {r.saldo > 0 ? `Você paga R$ ${fmt(r.saldo)}` : r.saldo < 0 ? `A loja te paga R$ ${fmt(Math.abs(r.saldo))}` : 'Tudo acertado'}
-            </Text>
-          </View>
-          {r.dias.length === 0 ? (
-            <Text style={s.txt}>Sem pedidos entregues nos últimos 7 dias.</Text>
-          ) : r.dias.map((d) => (
-            <View key={d.dia} style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
-              <Text style={s.txt}>{br(d.dia)} • {d.pedidos} pedido(s)</Text>
-              <Text style={s.txt}>
-                cupons R$ {fmt(d.cupons)} • comissão R$ {fmt(d.comissao)} • saldo R$ {fmt(d.saldo)}
-              </Text>
+      <ScrollView contentContainerStyle={s.scroll}>
+        {aba === 'geral' && (
+          <>
+            <View style={s.destaque}>
+              <Text style={s.destaqueRotulo}>FATURAMENTO DAS LOJAS NO MÊS</Text>
+              <Text style={s.destaqueValor}>R$ {fmt(totalMes)}</Text>
+              <Text style={s.destaqueSub}>Mês passado: R$ {fmt(totalAnterior)} • pedidos entregues</Text>
             </View>
-          ))}
-        </View>
-      ))}
+            <View style={s.metricas}>
+              <TouchableOpacity style={s.metrica} onPress={() => setAba('lojas')}>
+                <Text style={s.metricaValor}>{lojasAtivas}<Text style={s.metricaDe}>/{lojas.length}</Text></Text>
+                <Text style={s.metricaRotulo}>lojas no app</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={s.metrica} onPress={() => setAba('lojas')}>
+                <Text style={[s.metricaValor, acertosAbertos > 0 && { color: cores.alerta }]}>{acertosAbertos}</Text>
+                <Text style={s.metricaRotulo}>acertos abertos</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={s.metrica} onPress={() => setAba('cupons')}>
+                <Text style={s.metricaValor}>{cuponsAtivos}</Text>
+                <Text style={s.metricaRotulo}>cupons ativos</Text>
+              </TouchableOpacity>
+            </View>
 
-      <Text style={s.secao}>Cupons</Text>
-      {cupons.map((c) => (
-        <View key={c.id} style={[s.card, !c.ativo && { opacity: 0.55 }]}>
-          <Text style={s.titulo}>{c.codigo} — Desconto R$ {Number(c.valor_desconto).toFixed(2)} {c.ativo ? '' : '(cancelado)'}</Text>
-          <Text style={s.txt}>{c.loja_id ? `Cupom da loja ${c.lojas?.nome || ''} (a loja paga)` : 'Cupom do SambaFood (você paga)'}</Text>
-          <Text style={s.txt}>Pedido mínimo R$ {Number(c.pedido_minimo).toFixed(2)} • Usado R$ {Number(c.verba_utilizada).toFixed(2)} / R$ {Number(c.limite_verba).toFixed(2)}</Text>
-          {c.ativo && (
-            <TouchableOpacity style={[s.btnZerar, { backgroundColor: '#C62828', marginTop: 8 }]} onPress={() => cancelarCupom(c)}>
-              <Text style={s.txtBranco}>Cancelar cupom</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      ))}
+            <OcorrenciasAdmin />
 
-      <Text style={s.secao}>Lojas: faturamento, plano e acerto (Pix)</Text>
-      {lojas.map((l) => {
-        const saldo = Number(l.saldo_carteira) || 0;
-        return (
-          <View key={l.id} style={s.card}>
-            <Text style={s.titulo}>{l.nome}</Text>
-            {(() => {
-              const f = faturamento[l.id] || { mes: 0, anterior: 0 };
-              const plano = planos.find((p) => p.id === (l.plano_id || 'bairro'));
-              const proximo = l.plano_proximo ? planos.find((p) => p.id === l.plano_proximo) : null;
-              return (
-                <View style={s.boxMensal}>
-                  <Text style={s.txt}>Faturamento do mês: <Text style={{ fontWeight: 'bold', color: '#222' }}>R$ {fmt(f.mes)}</Text></Text>
-                  <Text style={s.txt}>Mês passado: R$ {fmt(f.anterior)}</Text>
-                  <Text style={[s.txt, { marginTop: 4 }]}>
-                    Plano: <Text style={{ fontWeight: 'bold', color: '#222' }}>{plano ? `${plano.nome} (${textoPlano(plano)})` : (l.plano_id || '—')}</Text>
+            <Text style={s.secao}>Configurações do app</Text>
+            <Interruptor icone="card-outline" titulo="Só mostrar lojas com Mercado Pago" valor={exigirMp} onMudar={trocarExigirMp}>
+              <Text style={s.txt}>{exigirMp ? 'Ligado: loja sem Mercado Pago não aparece para os clientes.' : 'Desligado: bom para testes. Ligue quando começar o piloto.'}</Text>
+            </Interruptor>
+            <Interruptor icone="people-outline" titulo="Indique um vizinho" valor={indicacaoAtiva} onMudar={trocarIndicacao}>
+              <Text style={s.txt}>
+                {indicacaoAtiva
+                  ? `Ligado: o vizinho ganha R$ ${fmt(indicacaoValor)} no primeiro pedido (mínimo R$ ${fmt(indicacaoMinimo)}); quem indicou ganha R$ ${fmt(indicacaoValor)} quando o pedido é entregue. Quem paga é o SambaFood.`
+                  : 'Desligado: ninguém consegue usar um código novo. Os cupons já gerados continuam valendo.'}
+              </Text>
+              <Text style={[s.txt, { marginTop: 6 }]}>
+                {indicacoes.total} indicado(s) • {indicacoes.recompensados} já renderam o cupom • limite de {indicacaoMax} por pessoa
+              </Text>
+            </Interruptor>
+          </>
+        )}
+
+        {aba === 'cupons' && (
+          <>
+            <View style={[s.card, { borderTopWidth: 4, borderTopColor: cores.primaria }]}>
+              <Text style={s.titulo}>Criar Cupom do SambaFood (você paga)</Text>
+              <TextInput style={s.input} placeholder="Código (ex: SAMBA10)" autoCapitalize="characters" value={codigo} onChangeText={setCodigo} />
+              <View style={s.rowGap}>
+                <TextInput style={[s.input, { flex: 1 }]} placeholder="Desconto (R$)" keyboardType="decimal-pad" value={desconto} onChangeText={setDesconto} />
+                <TextInput style={[s.input, { flex: 1 }]} placeholder="Pedido Mín (R$)" keyboardType="decimal-pad" value={minimo} onChangeText={setMinimo} />
+              </View>
+              <TextInput style={s.input} placeholder="Seu orçamento máximo para este cupom (R$)" keyboardType="decimal-pad" value={verba} onChangeText={setVerba} />
+              <TouchableOpacity style={s.btnPrincipal} onPress={criarCupom}>
+                <Text style={s.txtBranco}>Ativar Cupom</Text>
+              </TouchableOpacity>
+            </View>
+
+            <Text style={s.secao}>Cupons</Text>
+            {cupons.length === 0 && <Text style={s.txt}>Nenhum cupom ainda.</Text>}
+            {cupons.map((c) => (
+              <View key={c.id} style={[s.card, !c.ativo && { opacity: 0.55 }]}>
+                <View style={s.linhaEntre}>
+                  <Text style={[s.titulo, { flex: 1, marginBottom: 0 }]}>{c.codigo} • R$ {Number(c.valor_desconto).toFixed(2)} off</Text>
+                  <Text style={[s.selo, c.ativo ? { color: cores.sucesso, backgroundColor: cores.sucessoClaro } : { color: cores.textoSuave, backgroundColor: cores.superficieAlt }]}>{c.ativo ? 'ATIVO' : 'CANCELADO'}</Text>
+                </View>
+                <Text style={s.txt}>{c.loja_id ? `Cupom da loja ${c.lojas?.nome || ''} (a loja paga)` : 'Cupom do SambaFood (você paga)'}</Text>
+                <Text style={s.txt}>Pedido mínimo R$ {Number(c.pedido_minimo).toFixed(2)} • Usado R$ {Number(c.verba_utilizada).toFixed(2)} / R$ {Number(c.limite_verba).toFixed(2)}</Text>
+                {c.ativo && (
+                  <TouchableOpacity style={[s.btnZerar, { backgroundColor: cores.erro, marginTop: 10, alignSelf: 'flex-start', paddingHorizontal: espaco.lg }]} onPress={() => cancelarCupom(c)}>
+                    <Text style={s.txtBranco}>Cancelar cupom</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            ))}
+          </>
+        )}
+
+        {aba === 'repasses' && (
+          <>
+            <Text style={s.secao}>Repasses por dia (Pix)</Text>
+            <Text style={[s.txt, { marginBottom: espaco.md }]}>Últimos 7 dias de pedidos entregues, por loja.</Text>
+            {repasses.length === 0 ? (
+              <Text style={s.txt}>Nenhuma loja cadastrada.</Text>
+            ) : repasses.map((r) => (
+              <View key={r.loja_id} style={s.card}>
+                <View style={s.linhaEntre}>
+                  <Text style={[s.titulo, { flex: 1, marginBottom: 0 }]}>{r.nome}</Text>
+                  <Text style={[s.selo, { color: corSaldo(r.saldo), backgroundColor: r.saldo > 0 ? '#FDECEC' : r.saldo < 0 ? cores.sucessoClaro : cores.superficieAlt }]}>
+                    {r.saldo > 0 ? `Você paga R$ ${fmt(r.saldo)}` : r.saldo < 0 ? `A loja te paga R$ ${fmt(Math.abs(r.saldo))}` : 'Tudo acertado'}
                   </Text>
-                  {proximo && proximo.id !== l.plano_id && (
-                    <Text style={[s.txt, { fontSize: 12, color: '#F57C00' }]}>Muda para {proximo.nome} no dia 1.</Text>
+                </View>
+                {r.dias.length === 0 ? (
+                  <Text style={[s.txt, { marginTop: 6 }]}>Sem pedidos entregues nos últimos 7 dias.</Text>
+                ) : r.dias.map((d) => (
+                  <View key={d.dia} style={s.linhaDia}>
+                    <Text style={[s.txt, { fontWeight: fonte.peso.semi, color: cores.texto }]}>{br(d.dia)} • {d.pedidos} pedido(s)</Text>
+                    <Text style={[s.txt, { fontSize: fonte.tamanho.sm }]}>
+                      cupons R$ {fmt(d.cupons)} • comissão R$ {fmt(d.comissao)} • saldo R$ {fmt(d.saldo)}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            ))}
+          </>
+        )}
+
+        {aba === 'lojas' && (
+          <>
+            <Text style={s.secao}>Lojas: faturamento, plano e acerto (Pix)</Text>
+            {lojas.map((l) => {
+              const saldo = Number(l.saldo_carteira) || 0;
+              return (
+                <View key={l.id} style={[s.card, !l.ativa && { opacity: 0.8, borderColor: '#F3C1C1' }]}>
+                  <View style={s.linhaEntre}>
+                    {l.logo_url ? <Image source={{ uri: l.logo_url }} style={s.lojaLetra} /> : <View style={s.lojaLetra}><Text style={s.lojaLetraTxt}>{String(l.nome || 'L').trim().charAt(0).toUpperCase()}</Text></View>}
+                    <Text style={[s.titulo, { flex: 1, marginBottom: 0 }]}>{l.nome}</Text>
+                    <Text style={[s.selo, l.mp_conectado ? { color: cores.info, backgroundColor: cores.infoClaro } : { color: cores.textoSuave, backgroundColor: cores.superficieAlt }]}>{l.mp_conectado ? 'MP conectado' : 'Sem MP'}</Text>
+                  </View>
+                  {(() => {
+                    const f = faturamento[l.id] || { mes: 0, anterior: 0 };
+                    const plano = planos.find((p) => p.id === (l.plano_id || 'bairro'));
+                    const proximo = l.plano_proximo ? planos.find((p) => p.id === l.plano_proximo) : null;
+                    return (
+                      <View style={s.boxMensal}>
+                        <Text style={s.txt}>Faturamento do mês: <Text style={{ fontWeight: 'bold', color: cores.texto }}>R$ {fmt(f.mes)}</Text></Text>
+                        <Text style={s.txt}>Mês passado: R$ {fmt(f.anterior)}</Text>
+                        <Text style={[s.txt, { marginTop: 4 }]}>
+                          Plano: <Text style={{ fontWeight: 'bold', color: cores.texto }}>{plano ? `${plano.nome} (${textoPlano(plano)})` : (l.plano_id || '—')}</Text>
+                        </Text>
+                        {proximo && proximo.id !== l.plano_id && (
+                          <Text style={[s.txt, { fontSize: 12, color: cores.alerta }]}>Muda para {proximo.nome} no dia 1.</Text>
+                        )}
+                      </View>
+                    );
+                  })()}
+                  {!l.ativa && <Text style={[s.txt, { color: cores.erro, fontWeight: 'bold' }]}>Removida do app</Text>}
+                  {l.entrega_bloqueada && <Text style={[s.txt, { color: cores.erro, fontWeight: 'bold' }]}>Pagamento na entrega bloqueado</Text>}
+                  <Text style={{ fontSize: fonte.tamanho.lg, fontWeight: fonte.peso.extra, color: corSaldo(saldo), marginVertical: 6 }}>
+                    {saldo > 0 ? `Você paga R$ ${saldo.toFixed(2)} à loja` : saldo < 0 ? `A loja te paga R$ ${Math.abs(saldo).toFixed(2)}` : 'Tudo acertado'}
+                  </Text>
+                  {saldo !== 0 && <Text style={s.txt}>{saldo > 0 ? 'Cupons do SambaFood usados nos pedidos dela.' : 'Comissão dos pedidos pagos na entrega e mensalidade do Parceiro (abatida sozinha nas vendas online).'}</Text>}
+                  {saldo !== 0 && (
+                    <TouchableOpacity style={[s.btnZerar, { marginTop: 8 }]} onPress={() => registrarAcerto(l)}>
+                      <Text style={s.txtBranco}>Pix feito — marcar como pago</Text>
+                    </TouchableOpacity>
                   )}
+                  <View style={[s.rowGap, { marginTop: 8 }]}>
+                    <TouchableOpacity style={[s.btnContorno, { borderColor: l.entrega_bloqueada ? cores.sucesso : cores.alerta }]} onPress={() => trocarEntrega(l)}>
+                      <Text style={[s.btnContornoTxt, { color: l.entrega_bloqueada ? cores.sucesso : cores.alerta }]}>{l.entrega_bloqueada ? 'Liberar pagar na entrega' : 'Bloquear pagar na entrega'}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={[s.btnContorno, { borderColor: l.ativa ? cores.erro : cores.sucesso }]} onPress={() => trocarAtiva(l)}>
+                      <Text style={[s.btnContornoTxt, { color: l.ativa ? cores.erro : cores.sucesso }]}>{l.ativa ? 'Remover loja' : 'Trazer loja de volta'}</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
               );
-            })()}
-            <Text style={s.txt}>Mercado Pago: {l.mp_conectado ? 'Conectado' : 'Não conectado'}</Text>
-            {!l.ativa && <Text style={[s.txt, { color: '#C62828', fontWeight: 'bold' }]}>Removida do app</Text>}
-            {l.entrega_bloqueada && <Text style={[s.txt, { color: '#C62828', fontWeight: 'bold' }]}>Pagamento na entrega bloqueado</Text>}
-            <Text style={{ fontSize: 18, fontWeight: 'bold', color: saldo > 0 ? '#C62828' : saldo < 0 ? '#2E7D32' : '#555', marginVertical: 6 }}>
-              {saldo > 0 ? `Você paga R$ ${saldo.toFixed(2)} à loja` : saldo < 0 ? `A loja te paga R$ ${Math.abs(saldo).toFixed(2)}` : 'Tudo acertado'}
-            </Text>
-            <Text style={s.txt}>{saldo > 0 ? 'Cupons do SambaFood usados nos pedidos dela.' : saldo < 0 ? 'Comissão dos pedidos pagos na entrega e mensalidade do Parceiro (abatida sozinha nas vendas online).' : ''}</Text>
-            {saldo !== 0 && (
-              <TouchableOpacity style={s.btnZerar} onPress={() => registrarAcerto(l)}>
-                <Text style={s.txtBranco}>Pix feito — marcar como pago</Text>
-              </TouchableOpacity>
-            )}
-            <View style={[s.rowGap, { marginTop: 8 }]}>
-              <TouchableOpacity style={[s.btnZerar, { flex: 1, backgroundColor: l.entrega_bloqueada ? '#2E7D32' : '#E65100' }]} onPress={() => trocarEntrega(l)}>
-                <Text style={s.txtBranco}>{l.entrega_bloqueada ? 'Liberar pagar na entrega' : 'Bloquear pagar na entrega'}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={[s.btnZerar, { flex: 1, backgroundColor: l.ativa ? '#C62828' : '#2E7D32' }]} onPress={() => trocarAtiva(l)}>
-                <Text style={s.txtBranco}>{l.ativa ? 'Remover loja' : 'Trazer loja de volta'}</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        );
-      })}
+            })}
+          </>
+        )}
 
-      <TouchableOpacity style={s.btnSair} onPress={() => supabase.auth.signOut().then(() => router.replace('/'))}>
-        <Text style={{ color: '#C62828', fontWeight: 'bold' }}>Sair do Painel Admin</Text>
-      </TouchableOpacity>
-    </ScrollView>
+        <TouchableOpacity style={s.btnSair} onPress={() => supabase.auth.signOut().then(() => router.replace('/'))}>
+          <Text style={{ color: cores.erro, fontWeight: 'bold' }}>Sair do Painel Admin</Text>
+        </TouchableOpacity>
+      </ScrollView>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
-  centro: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  scroll: { padding: 16, paddingBottom: 40, backgroundColor: '#F5F5F5' },
-  card: { backgroundColor: '#FFF', borderRadius: 12, padding: 16, marginBottom: 12, elevation: 2 },
-  secao: { fontSize: 18, fontWeight: 'bold', color: '#333', marginVertical: 8 },
-  titulo: { fontSize: 16, fontWeight: 'bold', color: '#222', marginBottom: 6 },
-  txt: { color: '#555', fontSize: 14 },
-  rowGap: { flexDirection: 'row', gap: 10 },
-  input: { backgroundColor: '#F2F2F2', borderRadius: 8, padding: 12, marginBottom: 10 },
-  btnPrincipal: { backgroundColor: '#EA1D2C', padding: 14, borderRadius: 10, alignItems: 'center' },
-  btnZerar: { backgroundColor: '#333', padding: 12, borderRadius: 8, alignItems: 'center' },
-  txtBranco: { color: '#FFF', fontWeight: 'bold' },
-  btnSair: { padding: 16, alignItems: 'center' },
-  boxMensal: { backgroundColor: '#F7F9FC', borderRadius: 8, padding: 10, marginBottom: 8 },
+  container: { flex: 1, backgroundColor: cores.fundo },
+  centro: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: cores.fundo },
+  tabs: { backgroundColor: cores.superficie, borderBottomWidth: 1, borderBottomColor: cores.borda, ...sombras.suave, zIndex: 2 },
+  tabsInner: { flexDirection: 'row', paddingHorizontal: espaco.xs, width: '100%', maxWidth: 860, alignSelf: 'center' },
+  tab: { flex: 1, paddingTop: espaco.sm + 2, paddingBottom: espaco.sm, alignItems: 'center', gap: 3, borderBottomWidth: 3, borderBottomColor: 'transparent' },
+  tabAtiva: { borderBottomColor: cores.primaria },
+  tabTxt: { fontWeight: fonte.peso.semi, color: cores.textoSuave, fontSize: fonte.tamanho.sm },
+  tabTxtAtiva: { color: cores.primaria, fontWeight: fonte.peso.extra },
+  bolha: { position: 'absolute', top: -6, right: -12, backgroundColor: cores.alerta, borderRadius: raio.pill, minWidth: 18, height: 18, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: cores.superficie },
+  bolhaTxt: { color: cores.branco, fontSize: fonte.tamanho.xs - 1, fontWeight: fonte.peso.extra },
+  scroll: { padding: espaco.lg, paddingBottom: 48, width: '100%', maxWidth: 860, alignSelf: 'center' },
+  destaque: { backgroundColor: '#14532D', borderRadius: raio.xl, padding: espaco.xl, marginBottom: espaco.md, ...sombras.media },
+  destaqueRotulo: { color: '#BBF7D0', fontWeight: fonte.peso.extra, fontSize: fonte.tamanho.xs, letterSpacing: 0.8 },
+  destaqueValor: { color: cores.branco, fontSize: 34, fontWeight: fonte.peso.extra, marginTop: espaco.xs, letterSpacing: -0.5 },
+  destaqueSub: { color: '#BBF7D0', marginTop: espaco.xs, fontSize: fonte.tamanho.sm },
+  metricas: { flexDirection: 'row', gap: espaco.sm + 2, marginBottom: espaco.md },
+  metrica: { flex: 1, backgroundColor: cores.superficie, borderRadius: raio.lg, paddingVertical: espaco.md, paddingHorizontal: espaco.md, borderWidth: 1, borderColor: cores.borda, ...sombras.suave },
+  metricaValor: { fontSize: fonte.tamanho.xxl, fontWeight: fonte.peso.extra, color: cores.texto },
+  metricaDe: { fontSize: fonte.tamanho.md, color: cores.textoSuave, fontWeight: fonte.peso.semi },
+  metricaRotulo: { fontSize: fonte.tamanho.xs, color: cores.textoSuave, fontWeight: fonte.peso.semi, marginTop: 2 },
+  card: { backgroundColor: cores.superficie, borderRadius: raio.lg, padding: espaco.lg, marginBottom: espaco.md, borderWidth: 1, borderColor: cores.borda, ...sombras.suave },
+  secao: { fontSize: fonte.tamanho.xl - 1, fontWeight: fonte.peso.extra, color: cores.texto, marginTop: espaco.sm, marginBottom: espaco.sm + 2, letterSpacing: -0.2 },
+  titulo: { fontSize: fonte.tamanho.base + 1, fontWeight: fonte.peso.extra, color: cores.texto, marginBottom: espaco.sm - 2 },
+  txt: { color: cores.textoMedio, fontSize: fonte.tamanho.md, lineHeight: 20 },
+  linhaEntre: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: espaco.sm + 2 },
+  linhaDia: { marginTop: espaco.sm, paddingTop: espaco.sm, borderTopWidth: 1, borderTopColor: cores.borda },
+  iconeCaixa: { width: 36, height: 36, borderRadius: raio.md, backgroundColor: cores.primariaClara, alignItems: 'center', justifyContent: 'center' },
+  selo: { fontSize: fonte.tamanho.xs, fontWeight: fonte.peso.extra, paddingHorizontal: espaco.sm + 2, paddingVertical: 4, borderRadius: raio.pill, overflow: 'hidden' },
+  lojaLetra: { width: 38, height: 38, borderRadius: raio.md, backgroundColor: cores.primariaClara, alignItems: 'center', justifyContent: 'center' },
+  lojaLetraTxt: { fontSize: fonte.tamanho.lg, fontWeight: fonte.peso.extra, color: cores.primaria },
+  rowGap: { flexDirection: 'row', gap: espaco.sm + 2, flexWrap: 'wrap' },
+  input: { backgroundColor: cores.superficieAlt, borderRadius: raio.md, paddingVertical: espaco.md + 1, paddingHorizontal: espaco.lg - 2, marginBottom: espaco.sm + 2, fontSize: fonte.tamanho.base, color: cores.texto, borderWidth: 1, borderColor: cores.borda },
+  btnPrincipal: { backgroundColor: cores.primaria, paddingVertical: espaco.lg - 1, borderRadius: raio.pill, alignItems: 'center', ...sombras.suave },
+  btnZerar: { backgroundColor: cores.escuro, paddingVertical: espaco.md, paddingHorizontal: espaco.md, borderRadius: raio.pill, alignItems: 'center' },
+  btnContorno: { flex: 1, minWidth: 150, paddingVertical: espaco.md - 1, paddingHorizontal: espaco.md, borderRadius: raio.pill, alignItems: 'center', borderWidth: 1.5, backgroundColor: cores.superficie },
+  btnContornoTxt: { fontWeight: fonte.peso.negrito, fontSize: fonte.tamanho.sm },
+  txtBranco: { color: cores.branco, fontWeight: fonte.peso.negrito },
+  btnSair: { padding: espaco.lg, alignItems: 'center' },
+  boxMensal: { backgroundColor: cores.superficieAlt, borderRadius: raio.md, padding: espaco.md, marginVertical: espaco.sm },
 });

@@ -12,7 +12,9 @@ import OcorrenciasLoja from '../components/OcorrenciasLoja';
 import { copiar, compartilhar } from '../lib/compartilhar';
 import { avisar, confirmar } from '../lib/avisar';
 import { registrarAvisosLoja, desligarAvisosLoja } from '../lib/notificacoes';
-import { tocarAlertaPedido, liberarSomWeb } from '../lib/somPedido';
+import { tocarAlertaPedido, liberarSomWeb, somWebPronto, testarSomWeb } from '../lib/somPedido';
+import { lerLeituras, marcarLida, contarNaoLidas } from '../lib/leituraChat';
+import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
 import ChatPedido from '../components/ChatPedido';
 import ComoFuncionaCobranca from '../components/ComoFuncionaCobranca';
 import PlanoLoja from '../components/PlanoLoja';
@@ -38,6 +40,19 @@ const dataBR = (iso) => {
   return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
 };
 const fmt = (v) => Number(v || 0).toFixed(2).replace('.', ',');
+
+// Situação do pedido com cor (só visual)
+function statusPedido(p) {
+  const retirada = p.tipo_entrega === 'retirada';
+  switch (p.status) {
+    case 'pendente': return { txt: 'NOVO', cor: cores.primaria, fundo: cores.primariaClara };
+    case 'preparo': return { txt: 'EM PREPARO', cor: cores.info, fundo: cores.infoClaro };
+    case 'saiu_entrega': return { txt: retirada ? 'PRONTO P/ RETIRAR' : 'SAIU P/ ENTREGA', cor: cores.alerta, fundo: cores.alertaClaro };
+    case 'entregue': return { txt: 'ENTREGUE', cor: cores.sucesso, fundo: cores.sucessoClaro };
+    case 'cancelado': return { txt: 'CANCELADO', cor: cores.textoSuave, fundo: cores.superficieAlt };
+    default: return { txt: String(p.status || '').toUpperCase(), cor: cores.textoMedio, fundo: cores.superficieAlt };
+  }
+}
 
 export default function LojistaScreen() {
   const router = useRouter();
@@ -98,7 +113,25 @@ export default function LojistaScreen() {
   // Contato: conversas com os clientes (pelo pedido)
   const [conversas, setConversas] = useState([]);
   const [conversaAberta, setConversaAberta] = useState(null);
+  const [leituras, setLeituras] = useState({}); // pedido_id -> até quando a loja leu a conversa
+  const [toast, setToast] = useState(null); // aviso discreto de mensagem nova
   const [acertosLoja, setAcertosLoja] = useState([]);
+  const uidRef = useRef(null);
+  const chatAbertoRef = useRef(null); // pedido com a conversa aberta agora (não avisa de novo)
+  useEffect(() => { chatAbertoRef.current = (conversaAberta && conversaAberta.id) || (chatPedido && chatPedido.id) || null; }, [conversaAberta, chatPedido]);
+  useEffect(() => {
+    if (!toast) return undefined;
+    const t = setTimeout(() => setToast(null), 7000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Conversa aberta e vista: some do contador sem precisar responder
+  function conversaLida(pedidoId, ateIso) {
+    if (!pedidoId || !ateIso) return;
+    setLeituras((l) => (l[pedidoId] && new Date(l[pedidoId]) >= new Date(ateIso) ? l : { ...l, [pedidoId]: ateIso }));
+    marcarLida(uidRef.current, pedidoId, ateIso);
+  }
+  const naoLidas = (c) => (c ? contarNaoLidas(c.msgs, 'loja', leituras[c.id]) : 0);
 
   useEffect(() => { iniciar(); }, []);
 
@@ -108,15 +141,22 @@ export default function LojistaScreen() {
   const vistos = useRef(null);
   const rolagem = useRef(null);
   const [duplicando, setDuplicando] = useState(null);
+  const [somAtivo, setSomAtivo] = useState(Platform.OS !== 'web' || somWebPronto());
   useEffect(() => {
     const t = setInterval(() => setAgora(Date.now()), 15000);
     // Navegador só toca som depois de um toque na tela
-    if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('pointerdown', liberarSomWeb);
+    const liberar = () => { liberarSomWeb(); setTimeout(() => setSomAtivo(somWebPronto()), 400); };
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.addEventListener) window.addEventListener('pointerdown', liberar);
     return () => {
       clearInterval(t);
-      if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('pointerdown', liberarSomWeb);
+      if (Platform.OS === 'web' && typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('pointerdown', liberar);
     };
   }, []);
+  // Web: número de pedidos esperando aceite no título da aba do navegador
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    document.title = pendentes.length ? `(${pendentes.length}) Pedido novo - SambaFood` : 'Painel da Loja - SambaFood';
+  }, [pendentes.length]);
   useEffect(() => {
     const ids = pendentes.map((p) => p.id);
     if (vistos.current === null) { vistos.current = new Set(ids); return; } // primeira carga: sem som
@@ -156,6 +196,7 @@ export default function LojistaScreen() {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return router.replace('/');
     setUserId(user.id);
+    uidRef.current = user.id;
     const { data: cfg } = await supabase.from('config_app').select('*').eq('id', 1).single();
     if (cfg) setConfigApp(cfg);
     await carregarLoja(user.id);
@@ -215,6 +256,7 @@ export default function LojistaScreen() {
       carregarCupons(data.id);
       carregarConversas(data.id);
       escutarPedidos(data.id, uid);
+      escutarLeituras(uid);
       registrarAvisosLoja();
     } else {
       setAba('config');
@@ -232,9 +274,26 @@ export default function LojistaScreen() {
       (ev) => {
         const quem = ev.new?.autor_tipo;
         carregarConversas(lojaId);
-        if (quem && quem !== 'loja') avisar(quem === 'entregador' ? 'Mensagem do motoboy' : 'Mensagem do cliente', ev.new.texto || '');
+        // Aviso discreto (não trava a tela); com a conversa aberta, nem avisa
+        if (quem && quem !== 'loja' && ev.new.pedido_id !== chatAbertoRef.current) {
+          setToast({ pedidoId: ev.new.pedido_id, titulo: quem === 'entregador' ? 'Mensagem do motoboy' : 'Mensagem do cliente', texto: ev.new.texto || '' });
+        }
       }
     ).subscribe();
+  }
+
+  // Leituras feitas em outro aparelho da mesma conta (precisa do SQL v30; sem ele, não faz nada).
+  // Canal separado: se a tabela ainda não existir, não atrapalha o canal dos pedidos.
+  const canalLeituras = useRef(null);
+  function escutarLeituras(uid) {
+    if (canalLeituras.current) return;
+    try {
+      canalLeituras.current = supabase.channel(`leituras-loja-${Date.now()}`).on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'conversas_lidas', filter: `usuario_id=eq.${uid}` },
+        (ev) => { const r = ev.new; if (r && r.pedido_id && r.lido_em) setLeituras((l) => (l[r.pedido_id] && new Date(l[r.pedido_id]) >= new Date(r.lido_em) ? l : { ...l, [r.pedido_id]: r.lido_em })); }
+      ).subscribe();
+    } catch (e) { /* sem tempo real das leituras: segue normal */ }
   }
 
   async function carregarCupons(lojaId) {
@@ -283,10 +342,17 @@ export default function LojistaScreen() {
     const lista = data.map((p) => {
       const msgs = (p.mensagens_pedido || []).slice().sort((a, b) => new Date(a.criado_em) - new Date(b.criado_em));
       const ultima = msgs[msgs.length - 1] || null;
-      return { ...p, ultima, responder: !!ultima && ultima.autor_tipo !== 'loja', quando: ultima ? ultima.criado_em : p.criado_em };
+      return { ...p, msgs, ultima, quando: ultima ? ultima.criado_em : p.criado_em };
     });
     lista.sort((a, b) => Number(!!b.ultima) - Number(!!a.ultima) || new Date(b.quando) - new Date(a.quando));
     setConversas(lista);
+    const ids = lista.filter((c) => c.ultima).map((c) => c.id);
+    const lidas = await lerLeituras(uidRef.current, ids);
+    setLeituras((l) => {
+      const novo = { ...l };
+      Object.entries(lidas).forEach(([id, iso]) => { if (!novo[id] || new Date(iso) > new Date(novo[id])) novo[id] = iso; });
+      return novo;
+    });
   }
 
   async function carregarProdutos(lojaId) {
@@ -509,29 +575,83 @@ export default function LojistaScreen() {
   }
 
   
-  if (carregando) return <View style={s.centro}><ActivityIndicator size="large" color="#EA1D2C" /></View>;
+  if (carregando) return <View style={s.centro}><ActivityIndicator size="large" color={cores.primaria} /></View>;
+
+  const conversasNaoLidas = conversas.filter((c) => naoLidas(c) > 0).length;
+  const ABAS = [
+    { id: 'pedidos', rotulo: 'Pedidos', icone: 'receipt-outline', iconeAtivo: 'receipt', badge: pendentes.length },
+    { id: 'extrato', rotulo: 'Extrato', icone: 'bar-chart-outline', iconeAtivo: 'bar-chart' },
+    { id: 'cardapio', rotulo: 'Cardápio', icone: 'fast-food-outline', iconeAtivo: 'fast-food' },
+    { id: 'cupons', rotulo: 'Cupons', icone: 'pricetag-outline', iconeAtivo: 'pricetag' },
+    { id: 'contato', rotulo: 'Contato', icone: 'chatbubbles-outline', iconeAtivo: 'chatbubbles', badge: conversasNaoLidas },
+    { id: 'config', rotulo: 'Loja', icone: 'storefront-outline', iconeAtivo: 'storefront' },
+  ];
+  const situacaoLoja = !loja ? null
+    : !loja.ativa ? { txt: 'Fora do app', cor: cores.erro, fundo: '#FDECEC' }
+    : pausadaAte ? { txt: `Pausada até ${String(pausadaAte.getHours()).padStart(2, '0')}:${String(pausadaAte.getMinutes()).padStart(2, '0')}`, cor: cores.alerta, fundo: cores.alertaClaro }
+    : loja.aberta ? { txt: 'Aberta', cor: cores.sucesso, fundo: cores.sucessoClaro }
+    : { txt: 'Fechada', cor: cores.textoSuave, fundo: cores.superficieAlt };
+  const emPreparo = pedidos.filter((p) => p.status === 'preparo').length;
+  const emRota = pedidos.filter((p) => p.status === 'saiu_entrega').length;
 
   return (
     <View style={s.container}>
-      <View style={s.tabs}>
-        {['pedidos', 'extrato', 'cardapio', 'cupons', 'contato', 'config'].map((t) => (
-          <TouchableOpacity key={t} style={[s.tab, aba === t && s.tabAtiva]} onPress={() => { setAba(t); setConversaAberta(null); setChatPedido(null); if (t === 'contato' && loja) carregarConversas(loja.id); }}>
-            {t === 'pedidos' ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={[s.tabTxt, aba === t && s.tabTxtAtiva]}>Pedidos</Text>
-                {pendentes.length > 0 && <View style={s.bolha}><Text style={s.bolhaTxt}>{pendentes.length}</Text></View>}
-              </View>
-            ) : (
-            <Text style={[s.tabTxt, aba === t && s.tabTxtAtiva]}>
-              {{ pedidos: 'Pedidos', extrato: 'Extrato', cardapio: 'Cardápio', cupons: 'Cupons', contato: `Contato${conversas.filter((c) => c.responder).length ? ` (${conversas.filter((c) => c.responder).length})` : ''}`, config: 'Loja' }[t]}
-            </Text>
+      {loja && (
+        <View style={s.topo}>
+          <View style={s.topoInner}>
+            {loja.logo_url ? <Image source={{ uri: loja.logo_url }} style={s.topoLogo} /> : (
+              <View style={[s.topoLogo, s.topoLogoVazio]}><Text style={s.topoLogoLetra}>{String(loja.nome || 'L').trim().charAt(0).toUpperCase()}</Text></View>
             )}
-          </TouchableOpacity>
-        ))}
+            <View style={{ flex: 1 }}>
+              <Text style={s.topoNome} numberOfLines={1}>{loja.nome}</Text>
+              <View style={[s.rowGap, { marginTop: 4, gap: 6 }]}>
+                {situacaoLoja && <Text style={[s.chipSituacao, { color: situacaoLoja.cor, backgroundColor: situacaoLoja.fundo }]}>{situacaoLoja.txt}</Text>}
+                {emPreparo > 0 && <Text style={[s.chipSituacao, { color: cores.info, backgroundColor: cores.infoClaro }]}>{emPreparo} em preparo</Text>}
+                {emRota > 0 && <Text style={[s.chipSituacao, { color: cores.textoMedio, backgroundColor: cores.superficieAlt }]}>{emRota} saiu</Text>}
+              </View>
+            </View>
+          </View>
+        </View>
+      )}
+      <View style={s.tabs}>
+        <View style={s.tabsInner}>
+          {ABAS.map((t) => {
+            const ativa = aba === t.id;
+            return (
+              <TouchableOpacity key={t.id} style={[s.tab, ativa && s.tabAtiva]} onPress={() => { setAba(t.id); setConversaAberta(null); setChatPedido(null); if (t.id === 'contato' && loja) carregarConversas(loja.id); }}>
+                <View>
+                  <Ionicons name={ativa ? t.iconeAtivo : t.icone} size={21} color={ativa ? cores.primaria : cores.textoSuave} />
+                  {t.badge > 0 && <View style={s.bolha}><Text style={s.bolhaTxt}>{t.badge > 99 ? '99+' : t.badge}</Text></View>}
+                </View>
+                <Text style={[s.tabTxt, ativa && s.tabTxtAtiva]} numberOfLines={1}>{t.rotulo}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
       </View>
       {pendentes.length > 0 && (aba !== 'pedidos' || chatPedido) && (
         <TouchableOpacity style={s.faixaPendente} onPress={() => { setAba('pedidos'); setChatPedido(null); setConversaAberta(null); }}>
+          <Ionicons name="notifications" size={16} color={cores.branco} />
           <Text style={s.faixaPendenteTxt}>{pendentes.length === 1 ? '1 pedido esperando aceite' : `${pendentes.length} pedidos esperando aceite`}. Toque para ver.</Text>
+        </TouchableOpacity>
+      )}
+      {loja && !somAtivo && Platform.OS === 'web' && (
+        <TouchableOpacity style={s.faixaSom} onPress={() => { testarSomWeb(); setTimeout(() => setSomAtivo(somWebPronto()), 400); }}>
+          <Ionicons name="volume-high" size={16} color={cores.alerta} />
+          <Text style={s.faixaSomTxt}>Toque aqui para ativar o som dos pedidos novos neste navegador.</Text>
+        </TouchableOpacity>
+      )}
+      {toast && (
+        <TouchableOpacity style={s.toast} onPress={() => {
+          const c = conversas.find((x) => x.id === toast.pedidoId) || { id: toast.pedidoId };
+          setToast(null); setChatPedido(null); setAba('contato'); setConversaAberta(c);
+        }}>
+          <Ionicons name="chatbubble-ellipses" size={20} color={cores.branco} />
+          <View style={{ flex: 1 }}>
+            <Text style={s.toastTitulo}>{toast.titulo}</Text>
+            {toast.texto ? <Text style={s.toastTxt} numberOfLines={2}>{toast.texto}</Text> : null}
+          </View>
+          <Text style={s.toastAbrir}>Abrir</Text>
         </TouchableOpacity>
       )}
 
@@ -542,6 +662,7 @@ export default function LojistaScreen() {
             quem="loja"
             titulo={`Conversa • Pedido #${chatPedido.id.slice(0, 6).toUpperCase()} • ${chatPedido.perfis?.nome || 'Cliente'}`}
             onVoltar={() => setChatPedido(null)}
+            onLido={(iso) => conversaLida(chatPedido.id, iso)}
           />
         )}
         {aba === 'pedidos' && !chatPedido && loja && <OcorrenciasLoja loja={loja} />}
@@ -549,9 +670,9 @@ export default function LojistaScreen() {
           <View style={s.card}>
             <Text style={s.titulo}>Movimento agora</Text>
             {pausadaAte ? (
-              <View style={[s.boxItens, { backgroundColor: '#FFF3E0', marginTop: 6 }]}>
-                <Text style={[s.txt, { fontWeight: 'bold', color: '#E65100', marginTop: 0 }]}>Pausada até {String(pausadaAte.getHours()).padStart(2, '0')}:{String(pausadaAte.getMinutes()).padStart(2, '0')}. Clientes não conseguem pedir agora.</Text>
-                <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#2E7D32', marginTop: 8 }]} onPress={() => pausar(0)}>
+              <View style={[s.boxItens, { backgroundColor: cores.alertaClaro, marginTop: 6 }]}>
+                <Text style={[s.txt, { fontWeight: 'bold', color: cores.alerta, marginTop: 0 }]}>Pausada até {String(pausadaAte.getHours()).padStart(2, '0')}:{String(pausadaAte.getMinutes()).padStart(2, '0')}. Clientes não conseguem pedir agora.</Text>
+                <TouchableOpacity style={[s.btnPeq, { backgroundColor: cores.sucessoEscuro, marginTop: 8 }]} onPress={() => pausar(0)}>
                   <Text style={s.txtBranco}>Voltar a receber pedidos</Text>
                 </TouchableOpacity>
               </View>
@@ -560,14 +681,14 @@ export default function LojistaScreen() {
                 <Text style={s.txt}>Cozinha cheia? Pause os pedidos novos (volta sozinho):</Text>
                 <View style={s.rowGap}>
                   {PAUSAS.map(([m, rotulo]) => (
-                    <TouchableOpacity key={m} style={[s.btnTipo, { borderColor: '#E65100' }]} onPress={() => pausar(m)}>
-                      <Text style={[s.txtEscuro, { color: '#E65100' }]}>{rotulo}</Text>
+                    <TouchableOpacity key={m} style={[s.btnTipo, { borderColor: cores.alerta }]} onPress={() => pausar(m)}>
+                      <Text style={[s.txtEscuro, { color: cores.alerta }]}>{rotulo}</Text>
                     </TouchableOpacity>
                   ))}
                 </View>
               </View>
             )}
-            <Text style={s.txt}>Preparo: {loja.tempo_preparo_min ?? 30} min{loja.tempo_extra_min ? ` + ${loja.tempo_extra_min} min (cheio)` : ''}. O cliente vê o tempo atualizado na hora.</Text>
+            <Text style={[s.txt, { marginTop: espaco.md }]}>Preparo: {loja.tempo_preparo_min ?? 30} min{loja.tempo_extra_min ? ` + ${loja.tempo_extra_min} min (cheio)` : ''}. O cliente vê o tempo atualizado na hora.</Text>
             <View style={s.rowGap}>
               {[[0, 'Normal'], [10, '+10 min'], [20, '+20 min']].map(([v, rotulo]) => (
                 <TouchableOpacity key={v} style={[s.btnTipo, (loja.tempo_extra_min || 0) === v && s.btnTipoAtivo]}
@@ -586,24 +707,31 @@ export default function LojistaScreen() {
           !loja ? <Text style={s.aviso}>Cadastre sua loja na aba "Loja & Frete".</Text> :
           pedidos.length === 0 ? <Text style={s.aviso}>Nenhum pedido recebido.</Text> :
           pedidos.map((p) => (
-            <View key={p.id} style={s.card}>
+            <View key={p.id} style={[s.card, p.status === 'pendente' && s.cardPendente]}>
               <View style={s.rowBetween}>
                 <Text style={s.titulo}>Pedido #{p.id.slice(0, 6).toUpperCase()}</Text>
-                <Text style={s.badge}>{p.status.toUpperCase()}</Text>
+                {(() => { const st = statusPedido(p); return <Text style={[s.badge, { color: st.cor, backgroundColor: st.fundo }]}>{st.txt}</Text>; })()}
               </View>
               {p.status === 'pendente' && (
-                <Text style={[s.txt, { fontWeight: 'bold', color: '#C62828' }]}>
+                <Text style={[s.txt, { fontWeight: 'bold', color: cores.erro }]}>
                   {minutosRestantes(p) > 0 ? `Aceite em até ${minutosRestantes(p)} min ou o pedido cancela sozinho.` : 'Prazo de aceite acabando. Aceite agora.'}
                 </Text>
               )}
-              <Text style={s.txt}>{p.perfis?.nome}</Text>
-              <View style={s.rowGap}>
-                <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#F57C00' }]} onPress={() => setChatPedido(p)}>
-                  <Text style={s.txtBranco}>Mensagem ao cliente</Text>
-                </TouchableOpacity>
+              <View style={[s.rowBetween, { marginTop: 4 }]}>
+                <View style={[s.rowGap, { marginTop: 0, flex: 1, gap: 6 }]}>
+                  <Ionicons name="person-circle-outline" size={20} color={cores.textoSuave} />
+                  <Text style={[s.txt, { fontWeight: fonte.peso.semi, color: cores.texto, marginBottom: 0 }]} numberOfLines={1}>{p.perfis?.nome || 'Cliente'}</Text>
+                </View>
+                {(() => { const n = naoLidas(conversas.find((c) => c.id === p.id)); return (
+                  <TouchableOpacity style={s.btnChat} onPress={() => setChatPedido(p)}>
+                    <Ionicons name="chatbubble-ellipses-outline" size={16} color={cores.alerta} />
+                    <Text style={s.btnChatTxt}>Mensagem</Text>
+                    {n > 0 && <View style={[s.bolha, s.bolhaInline]}><Text style={s.bolhaTxt}>{n}</Text></View>}
+                  </TouchableOpacity>
+                ); })()}
               </View>
               {p.tipo_entrega === 'retirada'
-                ? <Text style={[s.txt, { fontWeight: 'bold', color: '#1E88E5' }]}>CLIENTE VEM BUSCAR NA LOJA</Text>
+                ? <Text style={[s.txt, { fontWeight: 'bold', color: cores.info }]}>CLIENTE VEM BUSCAR NA LOJA</Text>
                 : <Text style={s.txt}>{p.endereco_entrega}</Text>}
               <Text style={s.txt}>{p.metodo_pagamento === 'entrega' ? (p.tipo_entrega === 'retirada' ? 'Paga na Retirada' : 'Na Entrega') : 'Pago Online'} | Total: R$ {Number(p.total_cliente).toFixed(2)}</Text>
               {p.metodo_pagamento === 'entrega' && <Text style={[s.txt, { fontWeight: 'bold' }]}>{textoPagEntrega(p)}</Text>}
@@ -617,7 +745,7 @@ export default function LojistaScreen() {
                   <View key={i.id}>
                     <Text style={s.txt}>{i.quantidade}x {i.nome_produto} (R$ {Number(i.preco_unitario).toFixed(2)})</Text>
                     {(i.adicionais || []).length > 0 && <Text style={[s.txt, { marginTop: 0 }]}>   + {textoAdicionais(i.adicionais)}</Text>}
-                    {i.observacao ? <Text style={[s.txt, { marginTop: 0, fontWeight: 'bold', color: '#C62828' }]}>   {i.observacao}</Text> : null}
+                    {i.observacao ? <Text style={[s.txt, { marginTop: 0, fontWeight: 'bold', color: cores.erro }]}>   {i.observacao}</Text> : null}
                   </View>
                 ))}
               </View>
@@ -625,18 +753,18 @@ export default function LojistaScreen() {
                 <View style={[s.boxItens, { marginTop: 8 }]}>
                   <Text style={[s.txt, { fontWeight: 'bold' }]}>Por que vai {p.status === 'pendente' ? 'recusar' : 'cancelar'}?{p.pago_online ? ' O cliente recebe o dinheiro de volta.' : ''}</Text>
                   {(p.status === 'saiu_entrega' ? MOTIVOS_EM_ROTA : MOTIVOS_RECUSA).map((m) => (
-                    <TouchableOpacity key={m} style={[s.btnPeq, { backgroundColor: '#C62828', marginTop: 6 }]} onPress={() => recusarPedido(p, m)} disabled={!!enviandoRecusa}>
+                    <TouchableOpacity key={m} style={[s.btnPeq, { backgroundColor: cores.erro, marginTop: 6 }]} onPress={() => recusarPedido(p, m)} disabled={!!enviandoRecusa}>
                       <Text style={s.txtBranco}>{enviandoRecusa === p.id ? 'Cancelando...' : m}</Text>
                     </TouchableOpacity>
                   ))}
                   <TouchableOpacity style={{ padding: 8, alignItems: 'center' }} onPress={() => setRecusando(null)}>
-                    <Text style={{ color: '#555', fontWeight: 'bold' }}>Voltar</Text>
+                    <Text style={{ color: cores.textoMedio, fontWeight: 'bold' }}>Voltar</Text>
                   </TouchableOpacity>
                 </View>
               )}
               <View style={s.rowGap}>
                 {['pendente', 'preparo', 'saiu_entrega'].includes(p.status) && recusando !== p.id && (
-                  <TouchableOpacity style={[s.btnAcao, { backgroundColor: '#757575' }]} onPress={() => setRecusando(p.id)}>
+                  <TouchableOpacity style={[s.btnAcao, { backgroundColor: cores.textoSuave }]} onPress={() => setRecusando(p.id)}>
                     <Text style={s.txtBranco}>{p.status === 'pendente' ? 'Recusar' : 'Cancelar'}</Text>
                   </TouchableOpacity>
                 )}
@@ -658,12 +786,12 @@ export default function LojistaScreen() {
                       </TouchableOpacity>
                     )}
                     {p.tipo_entrega !== 'retirada' && (
-                      <TouchableOpacity style={[s.btnAcao, { backgroundColor: '#6D4C41' }]} onPress={() => trocarMotoboy(p)}>
+                      <TouchableOpacity style={[s.btnAcao, { backgroundColor: cores.escuro }]} onPress={() => trocarMotoboy(p)}>
                         <Text style={s.txtBranco}>Trocar motoboy</Text>
                       </TouchableOpacity>
                     )}
                     {p.tipo_entrega === 'retirada' ? (
-                      <TouchableOpacity style={[s.btnAcao, { backgroundColor: '#1E88E5' }]} onPress={() => supabase.from('pedidos').update({ status: 'entregue' }).eq('id', p.id).then(() => { carregarPedidos(loja.id); carregarLoja(userId); })}>
+                      <TouchableOpacity style={[s.btnAcao, { backgroundColor: cores.info }]} onPress={() => supabase.from('pedidos').update({ status: 'entregue' }).eq('id', p.id).then(() => { carregarPedidos(loja.id); carregarLoja(userId); })}>
                         <Text style={s.txtBranco}>Concluir</Text>
                       </TouchableOpacity>
                     ) : null}
@@ -700,11 +828,11 @@ export default function LojistaScreen() {
                 <View key={c.id} style={[s.card, !c.ativo && { opacity: 0.55 }]}>
                   <View style={s.rowBetween}>
                     <Text style={s.titulo}>{c.codigo} • R$ {Number(c.valor_desconto).toFixed(2)} off</Text>
-                    <Text style={[s.badge, !c.ativo && { backgroundColor: '#EEE', color: '#777' }]}>{c.ativo ? 'ATIVO' : 'ENCERRADO'}</Text>
+                    <Text style={[s.badge, !c.ativo && { backgroundColor: cores.superficieAlt, color: '#777' }]}>{c.ativo ? 'ATIVO' : 'ENCERRADO'}</Text>
                   </View>
                   <Text style={s.txt}>Pedido mínimo R$ {Number(c.pedido_minimo).toFixed(2)} • Usado R$ {Number(c.verba_utilizada).toFixed(2)} de R$ {Number(c.limite_verba).toFixed(2)}</Text>
                   {c.ativo && (
-                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#C62828', alignSelf: 'flex-start', marginTop: 6 }]} onPress={() => encerrarCupom(c)}>
+                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: cores.erro, alignSelf: 'flex-start', marginTop: 6 }]} onPress={() => encerrarCupom(c)}>
                       <Text style={s.txtBranco}>Encerrar cupom</Text>
                     </TouchableOpacity>
                   )}
@@ -721,27 +849,40 @@ export default function LojistaScreen() {
             titulo={`Conversa com ${conversaAberta.perfis?.nome || 'o cliente'} • Pedido #${conversaAberta.id.slice(0, 6).toUpperCase()}`}
             onVoltar={() => { setConversaAberta(null); carregarConversas(loja.id); }}
             fechado={conversaAberta.status === 'cancelado'}
+            onLido={(iso) => conversaLida(conversaAberta.id, iso)}
           />
         )}
         {aba === 'contato' && !conversaAberta && (
           !loja ? <Text style={s.aviso}>Cadastre sua loja primeiro.</Text> : (
             <>
-              <Text style={s.txt}>Converse com seus clientes pelo app. Toque em um pedido para abrir a conversa.</Text>
+              <Text style={s.secao}>Conversas</Text>
+              <Text style={[s.txt, { marginBottom: espaco.md }]}>Converse com seus clientes pelo app. Toque em um pedido para abrir a conversa.</Text>
               {conversas.length === 0 ? <Text style={s.aviso}>Nenhum pedido ainda.</Text> :
-                conversas.map((c) => (
-                  <TouchableOpacity key={c.id} style={s.card} onPress={() => setConversaAberta(c)}>
-                    <View style={s.rowBetween}>
-                      <Text style={s.titulo}>{c.perfis?.nome || 'Cliente'}</Text>
-                      {c.responder ? <Text style={s.badge}>RESPONDER</Text> : null}
-                    </View>
-                    <Text style={s.txt}>Pedido #{c.id.slice(0, 6).toUpperCase()} • {new Date(c.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</Text>
-                    <Text style={s.txt} numberOfLines={2}>
-                      {c.ultima
-                        ? `${c.ultima.autor_tipo === 'loja' ? 'Você' : c.ultima.autor_tipo === 'entregador' ? 'Motoboy' : 'Cliente'}: ${c.ultima.texto}`
-                        : 'Sem mensagens. Toque para falar com o cliente.'}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
+                conversas.slice().sort((a, b) => Number(naoLidas(b) > 0) - Number(naoLidas(a) > 0)).map((c) => {
+                  const n = naoLidas(c);
+                  return (
+                    <TouchableOpacity key={c.id} style={[s.card, s.conversa, n > 0 && s.conversaNova]} onPress={() => setConversaAberta(c)}>
+                      <View style={[s.avatar, n > 0 && { backgroundColor: cores.primaria }]}>
+                        <Text style={[s.avatarLetra, n > 0 && { color: cores.branco }]}>{String(c.perfis?.nome || 'C').trim().charAt(0).toUpperCase()}</Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <View style={[s.rowBetween, { marginBottom: 0 }]}>
+                          <Text style={[s.titulo, { marginBottom: 0, flex: 1 }]} numberOfLines={1}>{c.perfis?.nome || 'Cliente'}</Text>
+                          <Text style={[s.hora, n > 0 && { color: cores.primaria, fontWeight: fonte.peso.negrito }]}>{new Date(c.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</Text>
+                        </View>
+                        <Text style={[s.txt, { fontSize: fonte.tamanho.sm, color: cores.textoSuave, marginBottom: 0 }]}>Pedido #{c.id.slice(0, 6).toUpperCase()}</Text>
+                        <View style={[s.rowBetween, { marginBottom: 0, marginTop: 2 }]}>
+                          <Text style={[s.txt, { flex: 1, marginBottom: 0 }, n > 0 && { color: cores.texto, fontWeight: fonte.peso.semi }]} numberOfLines={2}>
+                            {c.ultima
+                              ? `${c.ultima.autor_tipo === 'loja' ? 'Você' : c.ultima.autor_tipo === 'entregador' ? 'Motoboy' : 'Cliente'}: ${c.ultima.texto}`
+                              : 'Sem mensagens. Toque para falar com o cliente.'}
+                          </Text>
+                          {n > 0 && <View style={[s.bolha, s.bolhaInline, { minWidth: 22, height: 22, borderRadius: 11 }]}><Text style={s.bolhaTxt}>{n}</Text></View>}
+                        </View>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
               <Text style={[s.txt, { marginTop: 12, textAlign: 'center' }]}>Outro assunto? Fale com o administrador do app: {EMAIL_SUPORTE}</Text>
             </>
           )
@@ -762,19 +903,19 @@ export default function LojistaScreen() {
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }} contentContainerStyle={{ gap: 6 }}>
                   {SETORES_SUGERIDOS.map((st) => (
                     <TouchableOpacity key={st} onPress={() => setProdCategoria(st)}
-                      style={{ paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: prodCategoria === st ? '#EA1D2C' : '#CCC', backgroundColor: prodCategoria === st ? '#EA1D2C' : '#FFF' }}>
-                      <Text style={{ color: prodCategoria === st ? '#FFF' : '#333', fontWeight: '600' }}>{st}</Text>
+                      style={{ paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: prodCategoria === st ? cores.primaria : cores.bordaForte, backgroundColor: prodCategoria === st ? cores.primaria : cores.branco }}>
+                      <Text style={{ color: prodCategoria === st ? cores.branco : cores.escuro, fontWeight: '600' }}>{st}</Text>
                     </TouchableOpacity>
                   ))}
                 </ScrollView>
                 <View style={[s.rowGap, { alignItems: 'center', marginBottom: 8 }]}>
                   {prodImagem ? <Image source={{ uri: prodImagem }} style={s.fotoForm} /> : <View style={[s.fotoForm, s.fotoVazia]}><Text style={s.txt}>Sem foto</Text></View>}
                   <View style={{ flex: 1, gap: 8 }}>
-                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#1E88E5', alignItems: 'center' }]} onPress={() => escolherImagem()}>
+                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: cores.info, alignItems: 'center' }]} onPress={() => escolherImagem()}>
                       <Text style={s.txtBranco}>{prodImagem ? 'Trocar Foto' : 'Adicionar Foto'}</Text>
                     </TouchableOpacity>
                     {prodImagem && (
-                      <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#999', alignItems: 'center' }]} onPress={() => setProdImagem(null)}>
+                      <TouchableOpacity style={[s.btnPeq, { backgroundColor: cores.textoFraco, alignItems: 'center' }]} onPress={() => setProdImagem(null)}>
                         <Text style={s.txtBranco}>Remover Foto</Text>
                       </TouchableOpacity>
                     )}
@@ -801,24 +942,24 @@ export default function LojistaScreen() {
                     </View>
                     <View style={{ alignItems: 'center' }}>
                       <Switch value={prod.disponivel} onValueChange={() => supabase.from('produtos').update({ disponivel: !prod.disponivel }).eq('id', prod.id).then(() => carregarProdutos(loja.id))} />
-                      <Text style={{ fontSize: 11, fontWeight: 'bold', color: prod.disponivel ? '#2E7D32' : '#C62828' }}>{prod.disponivel ? 'Disponível' : 'ESGOTADO'}</Text>
+                      <Text style={{ fontSize: 11, fontWeight: 'bold', color: prod.disponivel ? cores.sucessoEscuro : cores.erro }}>{prod.disponivel ? 'Disponível' : 'ESGOTADO'}</Text>
                     </View>
                   </View>
                   <View style={s.rowGap}>
-                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#555' }]} onPress={() => { setEditandoId(prod.id); setProdNome(prod.nome); setProdDesc(prod.descricao || ''); setProdPreco(String(prod.preco)); setProdCategoria(prod.categoria || 'Geral'); setProdImagem(prod.imagem_url || null); }}>
+                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: cores.textoMedio }]} onPress={() => { setEditandoId(prod.id); setProdNome(prod.nome); setProdDesc(prod.descricao || ''); setProdPreco(String(prod.preco)); setProdCategoria(prod.categoria || 'Geral'); setProdImagem(prod.imagem_url || null); }}>
                       <Text style={s.txtBranco}>Editar</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#1E88E5' }]} disabled={duplicando === prod.id} onPress={() => duplicarProduto(prod)}>
+                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: cores.info }]} disabled={duplicando === prod.id} onPress={() => duplicarProduto(prod)}>
                       <Text style={s.txtBranco}>{duplicando === prod.id ? 'Duplicando...' : 'Duplicar'}</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#C62828' }]} onPress={() => supabase.from('produtos').delete().eq('id', prod.id).then(() => carregarProdutos(loja.id))}>
+                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: cores.erro }]} onPress={() => supabase.from('produtos').delete().eq('id', prod.id).then(() => carregarProdutos(loja.id))}>
                       <Text style={s.txtBranco}>Excluir</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#F57C00' }]} onPress={() => { setProdAdicionaisAberto(prodAdicionaisAberto === prod.id ? null : prod.id); setAddNome(''); setAddPreco(''); }}>
+                    <TouchableOpacity style={[s.btnPeq, { backgroundColor: cores.alerta }]} onPress={() => { setProdAdicionaisAberto(prodAdicionaisAberto === prod.id ? null : prod.id); setAddNome(''); setAddPreco(''); }}>
                       <Text style={s.txtBranco}>Adicionais ({(adicionais[prod.id] || []).length})</Text>
                     </TouchableOpacity>
                   </View>
-                  <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#6A1B9A', marginTop: 8, alignSelf: 'flex-start' }]} onPress={() => setProdOpcoesAberto(prodOpcoesAberto === prod.id ? null : prod.id)}>
+                  <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#5E35B1', marginTop: 8, alignSelf: 'flex-start' }]} onPress={() => setProdOpcoesAberto(prodOpcoesAberto === prod.id ? null : prod.id)}>
                     <Text style={s.txtBranco}>Opções do produto (escolhas, acompanhamentos, tamanhos)</Text>
                   </TouchableOpacity>
                   {prodOpcoesAberto === prod.id && <GruposOpcoes produto={prod} lojaId={loja.id} onMudou={() => carregarProdutos(loja.id)} />}
@@ -827,12 +968,12 @@ export default function LojistaScreen() {
                       {(adicionais[prod.id] || []).map((a) => (
                         <View key={a.id} style={[s.rowBetween, { alignItems: 'center', marginBottom: 6 }]}>
                           <Text style={[s.txt, { flex: 1, marginTop: 0 }]}>{a.nome} — + R$ {Number(a.preco).toFixed(2)}</Text>
-                          <TouchableOpacity onPress={() => excluirAdicional(a.id)}><Text style={{ color: '#C62828', fontWeight: 'bold' }}>Remover</Text></TouchableOpacity>
+                          <TouchableOpacity onPress={() => excluirAdicional(a.id)}><Text style={{ color: cores.erro, fontWeight: 'bold' }}>Remover</Text></TouchableOpacity>
                         </View>
                       ))}
                       <TextInput style={s.input} placeholder="Nome (ex.: Mais carne)" value={addNome} onChangeText={setAddNome} />
                       <TextInput style={s.input} placeholder="Preço (ex.: 5,00)" keyboardType="decimal-pad" value={addPreco} onChangeText={setAddPreco} />
-                      <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#2E7D32' }]} onPress={() => salvarAdicional(prod.id)}>
+                      <TouchableOpacity style={[s.btnPeq, { backgroundColor: cores.sucessoEscuro }]} onPress={() => salvarAdicional(prod.id)}>
                         <Text style={s.txtBranco}>+ Salvar adicional</Text>
                       </TouchableOpacity>
                     </View>
@@ -850,15 +991,15 @@ export default function LojistaScreen() {
             {loja && <PlanoLoja loja={loja} onAtualizar={() => carregarLoja(userId)} />}
 
             {loja && (
-              <View style={[s.card, { borderLeftWidth: 5, borderLeftColor: '#EA1D2C' }]}>
+              <View style={[s.card, { borderLeftWidth: 5, borderLeftColor: cores.primaria }]}>
                 <Text style={s.titulo}>Link da sua loja</Text>
                 <Text style={s.txt}>Mande no WhatsApp, no Instagram e no status. Quem toca abre o SambaFood direto no seu cardápio.</Text>
-                <Text selectable style={[s.txt, { marginTop: 8, color: '#1E88E5', fontWeight: 'bold' }]}>{linkDaLoja(loja.id)}</Text>
+                <Text selectable style={[s.txt, { marginTop: 8, color: cores.info, fontWeight: 'bold' }]}>{linkDaLoja(loja.id)}</Text>
                 <View style={[s.rowGap, { marginTop: 10 }]}>
                   <TouchableOpacity style={[s.btnPeq, { flex: 1, alignItems: 'center', paddingVertical: 12, backgroundColor: '#25D366' }]} onPress={() => compartilhar(`Peça na ${loja.nome} pelo SambaFood: ${linkDaLoja(loja.id)}`)}>
                     <Text style={s.txtBranco}>Compartilhar link</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity style={[s.btnPeq, { flex: 1, alignItems: 'center', paddingVertical: 12, backgroundColor: '#333' }]} onPress={() => { copiar(linkDaLoja(loja.id)); avisar('Link copiado!', 'Cole no WhatsApp, no Instagram ou onde quiser.'); }}>
+                  <TouchableOpacity style={[s.btnPeq, { flex: 1, alignItems: 'center', paddingVertical: 12, backgroundColor: cores.escuro }]} onPress={() => { copiar(linkDaLoja(loja.id)); avisar('Link copiado!', 'Cole no WhatsApp, no Instagram ou onde quiser.'); }}>
                     <Text style={s.txtBranco}>Copiar link</Text>
                   </TouchableOpacity>
                 </View>
@@ -872,7 +1013,7 @@ export default function LojistaScreen() {
             <View style={s.card}>
               <Text style={s.titulo}>Dados da Loja</Text>
               {loja ? (
-                <View style={{ backgroundColor: '#F7F7F7', borderRadius: 8, padding: 10, marginBottom: 12 }}>
+                <View style={{ backgroundColor: cores.superficieAlt, borderRadius: 8, padding: 10, marginBottom: 12 }}>
                   <View style={s.rowBetween}>
                     <Text style={[s.txt, { fontWeight: 'bold', flex: 1 }]}>Oferecer entrega</Text>
                     <Switch value={aceitaEntrega} onValueChange={(v) => mudarAtendimento('entrega', v)} />
@@ -891,8 +1032,8 @@ export default function LojistaScreen() {
               )}
               {(() => {
                 const alterna = (lista, set, v) => set(lista.includes(v) ? lista.filter((x) => x !== v) : [...lista, v]);
-                const chip = (ativo) => ({ paddingVertical: 6, paddingHorizontal: 10, borderRadius: 16, borderWidth: 1, borderColor: '#EA1D2C', backgroundColor: ativo ? '#EA1D2C' : '#FFF', marginRight: 6, marginBottom: 6 });
-                const cor = (ativo) => ({ color: ativo ? '#FFF' : '#EA1D2C', fontSize: 13 });
+                const chip = (ativo) => ({ paddingVertical: 6, paddingHorizontal: 10, borderRadius: 16, borderWidth: 1, borderColor: cores.primaria, backgroundColor: ativo ? cores.primaria : cores.branco, marginRight: 6, marginBottom: 6 });
+                const cor = (ativo) => ({ color: ativo ? cores.branco : cores.primaria, fontSize: 13 });
                 const grupo = (titulo, itens, lista, set, rotulo = (x) => x) => (
                   <>
                     <Text style={[s.txt, { fontWeight: 'bold', marginTop: 6 }]}>{titulo}</Text>
@@ -904,7 +1045,7 @@ export default function LojistaScreen() {
                   </>
                 );
                 return (
-                  <View style={{ backgroundColor: '#F7F7F7', borderRadius: 8, padding: 10, marginBottom: 12 }}>
+                  <View style={{ backgroundColor: cores.superficieAlt, borderRadius: 8, padding: 10, marginBottom: 12 }}>
                     <Text style={[s.txt, { fontWeight: 'bold' }]}>Pagamento na entrega/retirada</Text>
                     <Text style={[s.txt, { fontSize: 12 }]}>O cliente só vê o que você marcar. Toque em Salvar depois de mudar.</Text>
                     {grupo('Formas aceitas', FORMAS_ENTREGA, formasEntrega, setFormasEntrega, (f) => f.label)}
@@ -916,7 +1057,7 @@ export default function LojistaScreen() {
               {loja ? (
                 <View style={[s.rowBetween, { marginBottom: 12 }]}>
                   {logoLoja ? <Image source={{ uri: logoLoja }} style={{ width: 72, height: 72, borderRadius: 36 }} /> : <View style={[{ width: 72, height: 72, borderRadius: 36 }, s.fotoVazia]}><Text style={s.txt}>Sem logo</Text></View>}
-                  <TouchableOpacity style={[s.btnPeq, { backgroundColor: '#1E88E5', flex: 1, marginLeft: 12, alignItems: 'center' }]} onPress={() => escolherImagem(setLogoLoja)}>
+                  <TouchableOpacity style={[s.btnPeq, { backgroundColor: cores.info, flex: 1, marginLeft: 12, alignItems: 'center' }]} onPress={() => escolherImagem(setLogoLoja)}>
                     <Text style={s.txtBranco}>{logoLoja ? 'Trocar logo' : 'Escolher logo da loja'}</Text>
                   </TouchableOpacity>
                 </View>
@@ -965,8 +1106,8 @@ export default function LojistaScreen() {
                         if (categoriasLoja.length >= MAX_CATEGORIAS) return avisar('Limite', `Escolha no máximo ${MAX_CATEGORIAS} categorias.`);
                         setCategoriasLoja([...categoriasLoja, c]);
                       }}
-                      style={{ paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: sel ? '#EA1D2C' : '#CCC', backgroundColor: sel ? '#EA1D2C' : '#FFF' }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><MaterialCommunityIcons name={iconeCategoria(c)} size={16} color={sel ? '#FFF' : '#555'} /><Text style={{ color: sel ? '#FFF' : '#333', fontWeight: '600' }}>{c}</Text></View>
+                      style={{ paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: sel ? cores.primaria : cores.bordaForte, backgroundColor: sel ? cores.primaria : cores.branco }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><MaterialCommunityIcons name={iconeCategoria(c)} size={16} color={sel ? cores.branco : cores.textoMedio} /><Text style={{ color: sel ? cores.branco : cores.escuro, fontWeight: '600' }}>{c}</Text></View>
                     </TouchableOpacity>
                   );
                 })}
@@ -978,7 +1119,7 @@ export default function LojistaScreen() {
 
               {loja && (
                 <TouchableOpacity
-                  style={[s.btnGps, { backgroundColor: loja.mp_conectado ? '#2E7D32' : '#009EE3', marginTop: 8 }]}
+                  style={[s.btnGps, { backgroundColor: loja.mp_conectado ? cores.sucessoEscuro : '#009EE3', marginTop: 8 }]}
                   onPress={conectarMercadoPago}
                 >
                   <Text style={s.txtBranco}>
@@ -990,10 +1131,10 @@ export default function LojistaScreen() {
                 <Text style={[s.txt, { marginTop: 6 }]}>Conecte sua conta Mercado Pago para receber os pagamentos online direto na sua conta. Sem ela, sua loja pode não aparecer para os clientes.</Text>
               )}
               {loja && !loja.ativa && (
-                <Text style={[s.txt, { marginTop: 6, color: '#C62828', fontWeight: 'bold' }]}>Sua loja foi retirada do app pelo SambaFood. Fale com sambafood.app@gmail.com.</Text>
+                <Text style={[s.txt, { marginTop: 6, color: cores.erro, fontWeight: 'bold' }]}>Sua loja foi retirada do app pelo SambaFood. Fale com sambafood.app@gmail.com.</Text>
               )}
               {loja && loja.entrega_bloqueada && (
-                <Text style={[s.txt, { marginTop: 6, color: '#C62828', fontWeight: 'bold' }]}>Pagamento na entrega bloqueado até o acerto com o SambaFood. Você continua recebendo pedidos pagos pelo app.</Text>
+                <Text style={[s.txt, { marginTop: 6, color: cores.erro, fontWeight: 'bold' }]}>Pagamento na entrega bloqueado até o acerto com o SambaFood. Você continua recebendo pedidos pagos pelo app.</Text>
               )}
             </View>
 
@@ -1051,41 +1192,69 @@ export default function LojistaScreen() {
 }
 
 const s = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F5F5F5' },
-  centro: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  tabs: { flexDirection: 'row', backgroundColor: '#FFF', elevation: 2 },
-  tab: { flex: 1, paddingVertical: 14, paddingHorizontal: 2, alignItems: 'center', borderBottomWidth: 3, borderBottomColor: 'transparent' },
-  tabAtiva: { borderBottomColor: '#EA1D2C' },
-  bolha: { backgroundColor: '#EA1D2C', borderRadius: 10, minWidth: 18, height: 18, paddingHorizontal: 5, marginLeft: 4, alignItems: 'center', justifyContent: 'center' },
-  bolhaTxt: { color: '#FFF', fontSize: 11, fontWeight: 'bold' },
-  faixaPendente: { backgroundColor: '#EA1D2C', paddingVertical: 10, paddingHorizontal: 12 },
-  faixaPendenteTxt: { color: '#FFF', fontWeight: 'bold', textAlign: 'center' },
-  tabTxt: { fontWeight: '600', color: '#666', fontSize: 11, textAlign: 'center' },
-  tabTxtAtiva: { color: '#EA1D2C', fontWeight: 'bold' },
-  scroll: { padding: 16, paddingBottom: 40 },
-  aviso: { textAlign: 'center', marginTop: 40, color: '#666', fontSize: 16 },
-  card: { backgroundColor: '#FFF', borderRadius: 12, padding: 16, marginBottom: 14, elevation: 2 },
-  titulo: { fontSize: 17, fontWeight: 'bold', color: '#222', marginBottom: 6 },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
-  rowGap: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 8 },
-  badge: { backgroundColor: '#FFE5E7', color: '#EA1D2C', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, fontWeight: 'bold', fontSize: 12 },
-  txt: { color: '#555', fontSize: 14, marginBottom: 4 },
-  verde: { color: '#2E7D32', fontWeight: 'bold', fontSize: 14, marginTop: 4 },
-  preco: { color: '#EA1D2C', fontWeight: 'bold', fontSize: 16, marginTop: 4 },
-  saldo: { fontSize: 28, fontWeight: 'bold', color: '#222', marginVertical: 6 },
-  boxItens: { backgroundColor: '#F9F9F9', padding: 10, borderRadius: 8, marginTop: 8 },
-  btnAcao: { flex: 1, backgroundColor: '#EA1D2C', padding: 12, borderRadius: 8, alignItems: 'center' },
-  btnPeq: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8 },
-  input: { backgroundColor: '#F2F2F2', borderRadius: 8, padding: 12, marginBottom: 10, fontSize: 15 },
-  btnPrincipal: { backgroundColor: '#EA1D2C', padding: 14, borderRadius: 10, alignItems: 'center', marginTop: 6 },
-  btnGps: { backgroundColor: '#1E88E5', padding: 12, borderRadius: 8, alignItems: 'center', marginTop: 4 },
-  btnTipo: { flex: 1, padding: 12, borderRadius: 8, borderWidth: 1, borderColor: '#CCC', alignItems: 'center' },
-  btnTipoAtivo: { backgroundColor: '#EA1D2C', borderColor: '#EA1D2C' },
-  txtBranco: { color: '#FFF', fontWeight: 'bold' },
-  txtEscuro: { color: '#444', fontWeight: 'bold' },
-  btnSair: { padding: 14, alignItems: 'center' },
-  txtSair: { color: '#C62828', fontWeight: 'bold' },
-  fotoForm: { width: 90, height: 90, borderRadius: 10 },
-  fotoVazia: { backgroundColor: '#EEE', justifyContent: 'center', alignItems: 'center' },
-  fotoLista: { width: 64, height: 64, borderRadius: 8, marginRight: 12 },
+  container: { flex: 1, backgroundColor: cores.fundo },
+  centro: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: cores.fundo },
+  // Cabeçalho da loja
+  topo: { backgroundColor: cores.superficie, borderBottomWidth: 1, borderBottomColor: cores.borda },
+  topoInner: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, paddingHorizontal: espaco.lg, paddingVertical: espaco.md, width: '100%', maxWidth: 860, alignSelf: 'center' },
+  topoLogo: { width: 46, height: 46, borderRadius: raio.md, backgroundColor: cores.superficieAlt, borderWidth: 1, borderColor: cores.borda },
+  topoLogoVazio: { backgroundColor: cores.primariaClara, justifyContent: 'center', alignItems: 'center', borderColor: cores.primariaClara },
+  topoLogoLetra: { fontSize: fonte.tamanho.xl, fontWeight: fonte.peso.extra, color: cores.primaria },
+  topoNome: { fontSize: fonte.tamanho.lg, fontWeight: fonte.peso.extra, color: cores.texto, letterSpacing: -0.2 },
+  chipSituacao: { fontSize: fonte.tamanho.xs, fontWeight: fonte.peso.extra, paddingHorizontal: espaco.sm, paddingVertical: 3, borderRadius: raio.pill, overflow: 'hidden', letterSpacing: 0.2 },
+  // Abas
+  tabs: { backgroundColor: cores.superficie, borderBottomWidth: 1, borderBottomColor: cores.borda, ...sombras.suave, zIndex: 2 },
+  tabsInner: { flexDirection: 'row', paddingHorizontal: espaco.xs, width: '100%', maxWidth: 860, alignSelf: 'center' },
+  tab: { flex: 1, paddingTop: espaco.sm + 2, paddingBottom: espaco.sm, paddingHorizontal: 2, alignItems: 'center', gap: 3, borderBottomWidth: 3, borderBottomColor: 'transparent' },
+  tabAtiva: { borderBottomColor: cores.primaria },
+  tabTxt: { fontWeight: fonte.peso.semi, color: cores.textoSuave, fontSize: fonte.tamanho.xs, textAlign: 'center' },
+  tabTxtAtiva: { color: cores.primaria, fontWeight: fonte.peso.extra },
+  bolha: { position: 'absolute', top: -6, right: -12, backgroundColor: cores.primaria, borderRadius: raio.pill, minWidth: 18, height: 18, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: cores.superficie },
+  bolhaInline: { position: 'relative', top: 0, right: 0, marginLeft: espaco.xs + 2, borderWidth: 0 },
+  bolhaTxt: { color: cores.branco, fontSize: fonte.tamanho.xs - 1, fontWeight: fonte.peso.extra },
+  // Faixas e aviso de mensagem
+  faixaPendente: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: espaco.sm, backgroundColor: cores.primaria, paddingVertical: espaco.sm + 2, paddingHorizontal: espaco.md },
+  faixaPendenteTxt: { color: cores.branco, fontWeight: fonte.peso.negrito, textAlign: 'center', flexShrink: 1 },
+  faixaSom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: espaco.sm, backgroundColor: cores.alertaClaro, paddingVertical: espaco.sm + 2, paddingHorizontal: espaco.md, borderBottomWidth: 1, borderBottomColor: '#FFE0B2' },
+  faixaSomTxt: { color: cores.alerta, fontWeight: fonte.peso.negrito, textAlign: 'center', flexShrink: 1, fontSize: fonte.tamanho.sm },
+  toast: { position: 'absolute', left: espaco.md, right: espaco.md, bottom: espaco.lg, zIndex: 20, flexDirection: 'row', alignItems: 'center', gap: espaco.md, backgroundColor: cores.escuro, borderRadius: raio.lg, paddingVertical: espaco.md, paddingHorizontal: espaco.lg, maxWidth: 560, alignSelf: 'center', ...sombras.forte },
+  toastTitulo: { color: cores.branco, fontWeight: fonte.peso.extra, fontSize: fonte.tamanho.md },
+  toastTxt: { color: '#D5D5DB', fontSize: fonte.tamanho.sm, marginTop: 2 },
+  toastAbrir: { color: '#FF8A93', fontWeight: fonte.peso.extra, fontSize: fonte.tamanho.sm },
+  // Conteúdo
+  scroll: { padding: espaco.lg, paddingBottom: 48, width: '100%', maxWidth: 860, alignSelf: 'center' },
+  aviso: { textAlign: 'center', marginTop: 40, color: cores.textoSuave, fontSize: fonte.tamanho.base, lineHeight: 22 },
+  secao: { fontSize: fonte.tamanho.xl - 1, fontWeight: fonte.peso.extra, color: cores.texto, marginBottom: espaco.xs, letterSpacing: -0.2 },
+  card: { backgroundColor: cores.superficie, borderRadius: raio.lg, padding: espaco.lg, marginBottom: espaco.md, borderWidth: 1, borderColor: cores.borda, ...sombras.suave },
+  cardPendente: { borderColor: cores.primaria, borderLeftWidth: 5, backgroundColor: '#FFFBFB' },
+  conversa: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, paddingVertical: espaco.md },
+  conversaNova: { borderColor: '#F7C6CA', backgroundColor: '#FFFBFB' },
+  avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: cores.superficieAlt, justifyContent: 'center', alignItems: 'center' },
+  avatarLetra: { fontSize: fonte.tamanho.lg, fontWeight: fonte.peso.extra, color: cores.textoMedio },
+  hora: { fontSize: fonte.tamanho.xs, color: cores.textoSuave, marginLeft: espaco.sm },
+  titulo: { fontSize: fonte.tamanho.lg - 1, fontWeight: fonte.peso.extra, color: cores.texto, marginBottom: espaco.sm - 2 },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: espaco.sm - 2 },
+  rowGap: { flexDirection: 'row', flexWrap: 'wrap', gap: espaco.sm + 2, marginTop: espaco.sm, alignItems: 'center' },
+  badge: { backgroundColor: cores.primariaClara, color: cores.primaria, paddingHorizontal: espaco.sm + 2, paddingVertical: 4, borderRadius: raio.pill, overflow: 'hidden', fontWeight: fonte.peso.extra, fontSize: fonte.tamanho.xs, letterSpacing: 0.4 },
+  txt: { color: cores.textoMedio, fontSize: fonte.tamanho.md, marginBottom: espaco.xs, lineHeight: 20 },
+  verde: { color: cores.sucesso, fontWeight: fonte.peso.negrito, fontSize: fonte.tamanho.md, marginTop: espaco.xs },
+  preco: { color: cores.texto, fontWeight: fonte.peso.extra, fontSize: fonte.tamanho.base + 1, marginTop: espaco.xs },
+  saldo: { fontSize: fonte.tamanho.titulo, fontWeight: fonte.peso.extra, color: cores.texto, marginVertical: espaco.sm - 2 },
+  boxItens: { backgroundColor: cores.superficieAlt, padding: espaco.md, borderRadius: raio.md, marginTop: espaco.sm },
+  btnAcao: { flex: 1, minWidth: 120, backgroundColor: cores.primaria, paddingVertical: espaco.md + 1, paddingHorizontal: espaco.md, borderRadius: raio.pill, alignItems: 'center', ...sombras.suave },
+  btnPeq: { paddingHorizontal: espaco.lg - 2, paddingVertical: espaco.sm + 1, borderRadius: raio.pill },
+  btnChat: { flexDirection: 'row', alignItems: 'center', gap: espaco.xs + 2, paddingHorizontal: espaco.md, paddingVertical: espaco.sm - 1, borderRadius: raio.pill, borderWidth: 1.5, borderColor: '#FFCC80', backgroundColor: cores.alertaClaro },
+  btnChatTxt: { color: cores.alerta, fontWeight: fonte.peso.negrito, fontSize: fonte.tamanho.sm },
+  input: { backgroundColor: cores.superficieAlt, borderRadius: raio.md, paddingVertical: espaco.md + 1, paddingHorizontal: espaco.lg - 2, marginBottom: espaco.sm + 2, fontSize: fonte.tamanho.base, color: cores.texto, borderWidth: 1, borderColor: cores.borda },
+  btnPrincipal: { backgroundColor: cores.primaria, paddingVertical: espaco.lg - 1, paddingHorizontal: espaco.lg, borderRadius: raio.pill, alignItems: 'center', marginTop: espaco.sm, ...sombras.suave },
+  btnGps: { backgroundColor: cores.info, paddingVertical: espaco.md + 1, paddingHorizontal: espaco.lg, borderRadius: raio.pill, alignItems: 'center', marginTop: espaco.xs },
+  btnTipo: { flex: 1, paddingVertical: espaco.md, paddingHorizontal: espaco.sm, borderRadius: raio.md, borderWidth: 1.5, borderColor: cores.borda, backgroundColor: cores.superficie, alignItems: 'center' },
+  btnTipoAtivo: { backgroundColor: cores.primaria, borderColor: cores.primaria },
+  txtBranco: { color: cores.branco, fontWeight: fonte.peso.negrito, fontSize: fonte.tamanho.md },
+  txtEscuro: { color: cores.textoMedio, fontWeight: fonte.peso.negrito, fontSize: fonte.tamanho.md },
+  btnSair: { padding: espaco.lg, alignItems: 'center' },
+  txtSair: { color: cores.erro, fontWeight: fonte.peso.negrito },
+  fotoForm: { width: 90, height: 90, borderRadius: raio.md },
+  fotoVazia: { backgroundColor: cores.superficieAlt, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: cores.borda },
+  fotoLista: { width: 64, height: 64, borderRadius: raio.md, marginRight: espaco.md, backgroundColor: cores.superficieAlt },
 });
