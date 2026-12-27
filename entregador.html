@@ -78,7 +78,8 @@
     <div class="card">
       <strong>💬 Mensagem para o cliente</strong>
       <div id="msgs"><p style="font-size:14px">Nenhuma mensagem ainda.</p></div>
-      <div class="linha">
+      <p id="chatEncerrado" style="display:none;font-size:14px;color:#555;background:#F4F4F6;border:1px solid #E3E3E8;border-radius:10px;padding:10px 12px;margin:8px 0 0">Conversa encerrada. Problemas com o pedido? Use Ajuda no pedido.</p>
+      <div class="linha" id="linhaEnviar">
         <input id="texto" maxlength="1000" placeholder="Ex.: Cheguei no portão">
         <button id="btnEnviar" class="btn laranja">Enviar</button>
       </div>
@@ -376,15 +377,43 @@
       if (noFim) caixa.scrollTop = caixa.scrollHeight;
     }).catch(function () {});
   }
+  // Conversa encerra 7 horas depois do fim do pedido (o banco decide pela hora dele)
+  var TXT_ENCERRADO = 'Conversa encerrada. Problemas com o pedido? Use Ajuda no pedido.';
+  var chatFechado = false, timerFim = null;
+  function fecharChat() {
+    chatFechado = true;
+    document.getElementById('linhaEnviar').style.display = 'none';
+    document.getElementById('chatEncerrado').style.display = 'block';
+  }
+  function verificarChat() {
+    rpc('chat_pedido_info', { p_token: token }).then(function (info) {
+      if (!info) return;
+      if (info.fechado) { fecharChat(); return; }
+      if (timerFim) clearTimeout(timerFim);
+      if (info.encerra_em) {
+        var falta = new Date(info.encerra_em).getTime() - Date.now();
+        timerFim = setTimeout(verificarChat, Math.min(Math.max(falta, 0) + 2000, 8 * 3600 * 1000));
+      }
+    }).catch(function () {});
+  }
   document.getElementById('btnEnviar').onclick = function () {
-    var t = campo.value.trim(); if (!t) return;
+    var t = campo.value.trim(); if (!t || chatFechado) return;
     rpc('entregador_enviar_mensagem', { p_token: token, p_texto: t }).then(function (ok) {
       if (!ok) { alert('Não deu para enviar. A entrega pode já ter terminado.'); return; }
       campo.value = ''; carregar(); setTimeout(function () { caixa.scrollTop = caixa.scrollHeight; }, 300);
-    }).catch(function () { alert('Sem conexão. Tente de novo.'); });
+    }).catch(function (r) {
+      if (r && typeof r.json === 'function') {
+        r.json().then(function (j) {
+          if (j && String(j.message || '').toLowerCase().indexOf('fechado') >= 0) { fecharChat(); alert(TXT_ENCERRADO); }
+          else alert('Não deu para enviar. Tente de novo.');
+        }).catch(function () { alert('Não deu para enviar. Tente de novo.'); });
+        return;
+      }
+      alert('Sem conexão. Tente de novo.');
+    });
   };
   campo.addEventListener('keydown', function (e) { if (e.key === 'Enter') document.getElementById('btnEnviar').click(); });
-  carregar(); setInterval(carregar, 5000);
+  carregar(); setInterval(carregar, 5000); verificarChat();
 })();
 </script>
 </body>
