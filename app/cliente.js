@@ -127,6 +127,22 @@ function LinhaDoTempo({ p }) {
   );
 }
 
+// Avisos já mostrados (id da mensagem/cupom). Fica fora da tela: se a tela montar de novo
+// ou o tempo real entregar o mesmo evento duas vezes, o aviso aparece uma vez só.
+const avisosMostrados = new Set();
+function avisarUmaVez(chave, titulo, texto) {
+  if (chave) {
+    if (avisosMostrados.has(chave)) return;
+    avisosMostrados.add(chave);
+  }
+  avisar(titulo, texto);
+}
+const ESPERA_MOTOBOY_MS = 6 * 60 * 1000; // espera depois do "Cheguei" (a mesma do banco, v31)
+function horaBrasilia(ms) {
+  const d = new Date(ms - 3 * 3600 * 1000); // Brasília: UTC-3, sem horário de verão
+  return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
+}
+
 export default function ClienteScreen() {
   const router = useRouter();
   const { loja: lojaDoLink } = useLocalSearchParams(); // sambafood://cliente?loja=<id>
@@ -208,7 +224,26 @@ export default function ClienteScreen() {
   const [novoTelefone, setNovoTelefone] = useState('');
   const [salvandoTel, setSalvandoTel] = useState(false);
 
-  useEffect(() => { iniciar(); }, []);
+  // Canais de tempo real desta tela: um de cada, removidos ao sair da tela
+  const canalPedidos = useRef(null);
+  const canalCupons = useRef(null);
+  useEffect(() => {
+    iniciar();
+    return () => {
+      if (canalPedidos.current) { supabase.removeChannel(canalPedidos.current); canalPedidos.current = null; }
+      if (canalCupons.current) { supabase.removeChannel(canalCupons.current); canalCupons.current = null; }
+    };
+  }, []);
+
+  // Relógio do "O motoboy chegou" (só roda enquanto há pedido com chegada marcada)
+  const [agoraRelogio, setAgoraRelogio] = useState(Date.now());
+  const temChegada = meusPedidos.some((p) => p.status === 'saiu_entrega' && p.chegou_em);
+  useEffect(() => {
+    if (!temChegada) return undefined;
+    setAgoraRelogio(Date.now());
+    const t = setInterval(() => setAgoraRelogio(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [temChegada]);
 
   // Link da loja chegou com o app já aberto
   useEffect(() => {
@@ -275,7 +310,8 @@ export default function ClienteScreen() {
   }
 
   function escutarMeusPedidos(uid) {
-    supabase.channel(`pedidos-cliente-${Date.now()}`).on(
+    if (canalPedidos.current) supabase.removeChannel(canalPedidos.current);
+    canalPedidos.current = supabase.channel(`pedidos-cliente-${Date.now()}`).on(
       'postgres_changes',
       { event: 'UPDATE', schema: 'public', table: 'pedidos', filter: `cliente_id=eq.${uid}` },
       () => carregarMeusPedidos(uid)
@@ -290,7 +326,7 @@ export default function ClienteScreen() {
         const quem = ev.new?.autor_tipo;
         if (quem && quem !== 'cliente') {
           carregarMeusPedidos(uid);
-          avisar(quem === 'entregador' ? 'Mensagem do motoboy' : 'Mensagem da loja', `${ev.new.texto || ''}\n\nVeja em "Meus Pedidos" > Entrar em contato com a loja.`);
+          avisarUmaVez(ev.new.id ? 'msg-' + ev.new.id : null, quem === 'entregador' ? 'Mensagem do motoboy' : 'Mensagem da loja', `${ev.new.texto || ''}\n\nVeja em "Meus Pedidos" > Entrar em contato com a loja.`);
         }
       }
     ).subscribe();
@@ -346,13 +382,14 @@ export default function ClienteScreen() {
 
   // Aviso na hora quando o admin cria um cupom novo (com o app aberto)
   function escutarCupons() {
-    supabase.channel(`cupons-${Date.now()}`).on(
+    if (canalCupons.current) supabase.removeChannel(canalCupons.current);
+    canalCupons.current = supabase.channel(`cupons-${Date.now()}`).on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'cupons' },
       (ev) => {
         carregarCupons();
         if (ev.eventType === 'INSERT' && ev.new?.ativo) {
-          avisar('Cupom novo!', `${ev.new.loja_id ? 'Uma loja criou um cupom: ' : ''}Use ${ev.new.codigo} e ganhe R$ ${Number(ev.new.valor_desconto).toFixed(2)} de desconto em pedidos a partir de R$ ${Number(ev.new.pedido_minimo).toFixed(2)}.`);
+          avisarUmaVez(ev.new.id ? 'cupom-' + ev.new.id : null, 'Cupom novo!', `${ev.new.loja_id ? 'Uma loja criou um cupom: ' : ''}Use ${ev.new.codigo} e ganhe R$ ${Number(ev.new.valor_desconto).toFixed(2)} de desconto em pedidos a partir de R$ ${Number(ev.new.pedido_minimo).toFixed(2)}.`);
         }
       }
     ).subscribe();
@@ -1469,12 +1506,21 @@ export default function ClienteScreen() {
                 </View>
               )}
 
-              {p.status === 'saiu_entrega' && p.chegou_em && p.tipo_entrega !== 'retirada' && (
-                <View style={{ marginTop: 8, padding: 12, borderRadius: 12, backgroundColor: '#E3F2FD' }}>
-                  <Text style={{ fontWeight: 'bold', fontSize: 16, color: '#0D47A1' }}>O motoboy chegou!</Text>
-                  <Text style={[s.txt, { marginTop: 4 }]}>Vá receber seu pedido. Se ninguém atender em 10 minutos, o pedido é cancelado sem reembolso. Se houve algum problema, peça análise em Ajuda.</Text>
-                </View>
-              )}
+              {p.status === 'saiu_entrega' && p.chegou_em && p.tipo_entrega !== 'retirada' && (() => {
+                const limite = new Date(p.chegou_em).getTime() + ESPERA_MOTOBOY_MS;
+                const falta = Math.max(0, Math.ceil((limite - agoraRelogio) / 1000));
+                return (
+                  <View style={{ marginTop: 8, padding: 14, borderRadius: 12, backgroundColor: '#E3F2FD', borderWidth: 2, borderColor: '#1E88E5', alignItems: 'center' }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <MaterialCommunityIcons name="moped" size={24} color="#0D47A1" />
+                      <Text style={{ fontWeight: 'bold', fontSize: 17, color: '#0D47A1', marginLeft: 6 }}>O motoboy chegou! Ele espera até {horaBrasilia(limite)}</Text>
+                    </View>
+                    <Text style={{ fontSize: 36, fontWeight: '800', color: falta > 0 ? '#0D47A1' : '#C62828', marginVertical: 4 }}>{Math.floor(falta / 60)}:{String(falta % 60).padStart(2, '0')}</Text>
+                    {p.codigo_entrega ? <Text style={{ fontSize: 16, color: '#333' }}>Seu código é <Text style={{ fontWeight: '800', letterSpacing: 4 }}>{p.codigo_entrega}</Text></Text> : null}
+                    <Text style={[s.txt, { marginTop: 6, textAlign: 'center' }]}>{falta > 0 ? 'Vá receber seu pedido.' : 'O tempo de espera acabou.'} Se ninguém atender em 6 minutos, o pedido é cancelado sem reembolso. Se houve algum problema, peça análise em Ajuda.</Text>
+                  </View>
+                );
+              })()}
 
               {p.status === 'saiu_entrega' && (
                 <TouchableOpacity style={[s.btnPrincipal, { backgroundColor: '#2E7D32' }]} onPress={() => confirmarRecebimento(p)}>

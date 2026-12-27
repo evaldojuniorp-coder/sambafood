@@ -263,8 +263,20 @@ export default function LojistaScreen() {
     }
   }
 
+  // Um canal só por loja: carregarLoja roda de novo a cada mudança de pedido e antes abria outro canal a cada vez
+  const canalPedidosLoja = useRef(null);
+  useEffect(() => () => {
+    if (canalPedidosLoja.current) { supabase.removeChannel(canalPedidosLoja.current.canal); canalPedidosLoja.current = null; }
+    if (canalLeituras.current) { supabase.removeChannel(canalLeituras.current); canalLeituras.current = null; }
+  }, []);
   function escutarPedidos(lojaId, uid) {
-    supabase.channel(`pedidos-loja-${Date.now()}`).on(
+    if (canalPedidosLoja.current) {
+      if (canalPedidosLoja.current.lojaId === lojaId) return;
+      supabase.removeChannel(canalPedidosLoja.current.canal);
+    }
+    const canal = supabase.channel(`pedidos-loja-${Date.now()}`);
+    canalPedidosLoja.current = { lojaId, canal };
+    canal.on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'pedidos', filter: `loja_id=eq.${lojaId}` },
       () => { carregarPedidos(lojaId); carregarLoja(uid); }

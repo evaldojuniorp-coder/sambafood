@@ -9,6 +9,13 @@ import RotaNavegador from '../components/RotaNavegador';
 import { iniciarGpsSegundoPlano, pararGpsSegundoPlano, gpsSegundoPlanoAtivo } from '../lib/gpsEntrega';
 import { textoPagEntrega } from '../lib/lojas';
 
+const ESPERA_MS = 6 * 60 * 1000; // espera depois do "Cheguei" (a mesma do banco, v31)
+// Hora de Brasília (UTC-3, sem horário de verão) sem depender do fuso do celular
+function horaBrasilia(ms) {
+  const d = new Date(ms - 3 * 3600 * 1000);
+  return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
+}
+
 export default function EntregadorScreen() {
   const { token } = useLocalSearchParams();
   const [ativo, setAtivo] = useState(false);
@@ -50,7 +57,7 @@ export default function EntregadorScreen() {
     return () => { vivo = false; if (sub) sub.remove(); };
   }, [ativo, entregue]);
 
-  // Contagem dos 10 minutos de espera depois do "Cheguei"
+  // Contagem dos 6 minutos de espera depois do "Cheguei"
   useEffect(() => {
     if (!chegouEm || entregue) return undefined;
     const t = setInterval(() => setAgora(Date.now()), 1000);
@@ -77,30 +84,35 @@ export default function EntregadorScreen() {
     if (String(data).indexOf('longe:') === 0) return avisar('Ainda longe', 'Você está a ' + String(data).slice(6) + ' m do endereço. Chegue a até 300 m para marcar.');
     if (data === 'sem_gps') return avisar('GPS', 'Não foi possível ler sua localização. Tente de novo.');
     if (data !== 'ok' && data !== 'ja') return avisar('Ops', 'Este pedido já foi finalizado.');
-    setChegouEm(Date.now());
+    // Relógio pelo horário gravado no banco (cai no do celular se não der para ler)
+    let chegou = Date.now();
+    const { data: dest } = await supabase.rpc('entregador_destino', { p_token: String(token) });
+    if (dest && dest[0]) { setDestino(dest[0]); if (dest[0].chegou_em) chegou = new Date(dest[0].chegou_em).getTime(); }
+    setChegouEm(chegou);
     setAgora(Date.now());
-    avisar('Chegada marcada', 'O cliente foi avisado. Espere até 10 minutos.');
+    avisar('Chegada marcada', 'O cliente foi avisado. Espere até ' + horaBrasilia(chegou + ESPERA_MS) + '.');
   }
 
   async function clienteAusente() {
-    const ok = await confirmar('Cliente não apareceu?', 'O pedido será cancelado sem reembolso e a loja será avisada. Leve o pedido de volta para a loja.', 'Cancelar pedido');
+    const ok = await confirmar('Ninguém apareceu?', 'Você esperou 6 minutos. O pedido será cancelado sem reembolso e a loja será avisada. Depois, leve o pedido de volta para a loja.', 'Cancelar pedido');
     if (!ok) return;
     const pos = await posicaoAgora();
     const { data, error } = await supabase.rpc('entregador_cliente_ausente', { p_token: String(token), p_lat: pos ? pos.lat : null, p_lng: pos ? pos.lng : null });
     if (error) return avisar('Ops', 'Não foi possível cancelar. Tente de novo.');
     if (String(data).indexOf('espere:') === 0) {
       const seg = Number(String(data).slice(7)) || 0;
-      return avisar('Ainda não', 'Espere mais ' + Math.ceil(seg / 60) + ' min.');
+      setAgora(Date.now());
+      return avisar('Ainda não', 'Espere mais ' + Math.floor(seg / 60) + ':' + String(seg % 60).padStart(2, '0') + '.');
     }
     if (data !== 'ok') return avisar('Ops', 'Este pedido já foi finalizado.');
     await pararGpsSegundoPlano();
     setSegundoPlano(false);
     setAtivo(false);
     setEntregue(true);
-    avisar('Pedido cancelado', 'Cliente não encontrado. Leve o pedido de volta para a loja.');
+    avisar('Pedido cancelado', 'Ninguém apareceu. Volte para a loja e devolva o pedido.');
   }
 
-  const faltaSeg = chegouEm ? Math.max(0, Math.ceil((chegouEm + 600000 - agora) / 1000)) : null;
+  const faltaSeg = chegouEm ? Math.max(0, Math.ceil((chegouEm + ESPERA_MS - agora) / 1000)) : null;
   const faltaTxt = faltaSeg === null ? '' : Math.floor(faltaSeg / 60) + ':' + String(faltaSeg % 60).padStart(2, '0');
 
   // Se o app reabrir com a entrega já transmitindo, mostra como ativa
@@ -124,8 +136,12 @@ export default function EntregadorScreen() {
   async function clienteSemCodigo() {
     const ok = await confirmar('Cliente sem código?', 'Só use se você entregou na mão do cliente e ele não tem o código. O cliente vai confirmar no app; sem resposta em 30 minutos, o SambaFood analisa.', 'Avisar');
     if (!ok) return;
-    const { data, error } = await supabase.rpc('entregador_sem_codigo', { p_token: String(token) });
+    const pos = await posicaoAgora();
+    if (!pos) return avisar('GPS', 'Permita o acesso ao GPS. Para usar esta opção, você precisa estar no endereço do cliente.');
+    const { data, error } = await supabase.rpc('entregador_sem_codigo', { p_token: String(token), p_lat: pos.lat, p_lng: pos.lng });
     if (error) return avisar('Ops', 'Não foi possível avisar. Tente de novo.');
+    if (String(data).indexOf('longe:') === 0) return avisar('Longe do endereço', 'Você está a ' + String(data).slice(6) + ' m do endereço. Chegue a até 300 m para usar esta opção.');
+    if (data === 'sem_gps') return avisar('GPS', 'Não foi possível ler sua localização. Tente de novo.');
     if (data === 'ja_em_analise') return avisar('Já avisado', 'Este pedido já está em análise.');
     if (data !== 'ok') return avisar('Ops', 'Este pedido já foi finalizado.');
     await pararGpsSegundoPlano();
@@ -230,12 +246,19 @@ export default function EntregadorScreen() {
             <TouchableOpacity style={[s.btn, { backgroundColor: '#00897B', marginTop: 10 }]} onPress={cheguei}>
               <Text style={s.btnTxt}>{ocupado ? 'Lendo GPS...' : 'Cheguei'}</Text>
             </TouchableOpacity>
-          ) : faltaSeg > 0 ? (
-            <Text style={[s.txt, { marginTop: 12, marginBottom: 0 }]}>Cliente avisado. Espere {faltaTxt} antes de marcar ausência.</Text>
           ) : (
-            <TouchableOpacity style={[s.btn, { backgroundColor: '#6D4C41', marginTop: 10 }]} onPress={clienteAusente}>
-              <Text style={s.btnTxt}>Cliente não apareceu</Text>
-            </TouchableOpacity>
+            <View style={{ alignSelf: 'stretch', marginTop: 12, padding: 14, borderRadius: 12, backgroundColor: faltaSeg > 0 ? '#E3F2FD' : '#EFEBE9', alignItems: 'center' }}>
+              <Text style={{ fontSize: 15, color: '#333', textAlign: 'center' }}>Cliente avisado. Espere até {horaBrasilia(chegouEm + ESPERA_MS)}</Text>
+              <Text style={{ fontSize: 40, fontWeight: '800', color: faltaSeg > 0 ? '#0D47A1' : '#6D4C41', marginVertical: 4 }}>{faltaTxt}</Text>
+              <TouchableOpacity
+                disabled={faltaSeg > 0}
+                style={[s.btn, { alignSelf: 'stretch', backgroundColor: faltaSeg > 0 ? '#BDBDBD' : '#6D4C41', marginTop: 6 }]}
+                onPress={clienteAusente}
+              >
+                <Text style={s.btnTxt}>Ninguém apareceu</Text>
+              </TouchableOpacity>
+              {faltaSeg > 0 ? <Text style={{ fontSize: 13, color: '#555', marginTop: 6, textAlign: 'center' }}>O botão libera quando o relógio zerar.</Text> : null}
+            </View>
           )}
           <TouchableOpacity style={{ marginTop: 14, alignItems: 'center' }} onPress={clienteSemCodigo}>
             <Text style={{ color: '#C62828', fontWeight: 'bold', fontSize: 15 }}>Cliente sem código</Text>
