@@ -9,6 +9,7 @@ import { textoPlano } from '../components/PlanoLoja';
 import { COLUNAS_LOJA, mensalidadeEmDia, DIAS_TOLERANCIA } from '../lib/lojas';
 import { avisar, confirmar } from '../lib/avisar';
 import OcorrenciasAdmin from '../components/OcorrenciasAdmin';
+import NotasAdmin from '../components/NotasAdmin';
 import { Ionicons } from '@expo/vector-icons';
 import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
 
@@ -304,6 +305,7 @@ export default function AdminScreen() {
     { id: 'lojas', rotulo: 'Lojas', icone: 'storefront-outline', iconeAtivo: 'storefront', badge: acertosAbertos },
     { id: 'repasses', rotulo: 'Repasses', icone: 'swap-horizontal-outline', iconeAtivo: 'swap-horizontal' },
     { id: 'cupons', rotulo: 'Cupons', icone: 'pricetag-outline', iconeAtivo: 'pricetag' },
+    { id: 'notas', rotulo: 'Notas', icone: 'document-text-outline', iconeAtivo: 'document-text' },
   ];
   const corSaldo = (v) => (v > 0 ? cores.erro : v < 0 ? cores.sucesso : cores.textoMedio);
   return (
@@ -399,6 +401,14 @@ export default function AdminScreen() {
                 )}
               </View>
             ))}
+          </>
+        )}
+
+        {aba === 'notas' && (
+          <>
+            <Text style={s.secao}>Notas fiscais</Text>
+            <Text style={[s.txt, { marginBottom: espaco.md }]}>Uma nota por loja no mês: comissão, mensalidade e estornos.</Text>
+            <NotasAdmin />
           </>
         )}
 
