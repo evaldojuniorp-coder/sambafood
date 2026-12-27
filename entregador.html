@@ -51,6 +51,16 @@
       <p style="margin:12px 0 6px">Ao entregar, peça ao cliente o código de 4 dígitos:</p>
       <input id="codigoEntrega" inputmode="numeric" maxlength="4" placeholder="0000" style="width:100%;box-sizing:border-box;padding:12px;font-size:24px;letter-spacing:8px;text-align:center;border:1px solid #ccc;border-radius:10px">
       <button id="btnEntreguei" class="btn azul">✅ Confirmar entrega</button>
+      <div id="blocoChegada">
+        <button id="btnCheguei" class="btn" style="background:#00897B">Cheguei</button>
+        <div id="espera" style="display:none;background:#E3F2FD;border-radius:12px;padding:14px;margin-top:12px;text-align:center">
+          <div id="esperaAte" style="font-size:15px;color:#333"></div>
+          <div id="relogio" style="font-size:42px;font-weight:800;color:#0D47A1;margin:4px 0">6:00</div>
+          <button id="btnAusente" class="btn" style="background:#BDBDBD;margin:6px 0 0" disabled>Ninguém apareceu</button>
+          <div id="esperaDica" style="font-size:13px;color:#555;margin-top:6px">O botão libera quando o relógio zerar.</div>
+        </div>
+        <button id="btnSemCodigo" style="display:block;margin:14px auto 0;background:none;border:0;color:#C62828;font-weight:bold;font-size:15px;cursor:pointer">Cliente sem código</button>
+      </div>
       <div class="aviso" id="avisoTela"><b>📱 Mantenha esta tela aberta</b> durante a entrega. Se trocar de app ou bloquear o celular, o cliente para de ver você no mapa.</div>
       <div id="telaLigada"></div>
     </div>
@@ -163,7 +173,103 @@
       document.getElementById('avisoTela').style.display = 'none';
       btnGps.style.display = 'none';
       btnEnt.outerHTML = '<p style="color:#2E7D32;font-weight:bold">✅ Pedido entregue. Obrigado!</p>';
+      encerrarChegada();
       status.textContent = 'Entrega concluída.';
+    }).catch(function () { alert('Sem conexão. Tente de novo.'); });
+  };
+
+  // Cheguei (GPS até 300 m do endereço), espera de 6 minutos pelo horário do banco, Ninguém apareceu e Cliente sem código
+  var ESPERA_MS = 6 * 60 * 1000, chegouEm = null, relogioId = null;
+  var btnCheguei = document.getElementById('btnCheguei'), btnAusente = document.getElementById('btnAusente');
+  function horaBrasilia(ms) { var d = new Date(ms - 3 * 3600 * 1000); return ('0' + d.getUTCHours()).slice(-2) + ':' + ('0' + d.getUTCMinutes()).slice(-2); }
+  function posicaoAgora() {
+    return new Promise(function (ok) {
+      if (!navigator.geolocation) return ok(null);
+      navigator.geolocation.getCurrentPosition(function (p) { ok({ lat: p.coords.latitude, lng: p.coords.longitude }); },
+        function () { ok(null); }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
+    });
+  }
+  function encerrarChegada() {
+    if (relogioId) { clearInterval(relogioId); relogioId = null; }
+    document.getElementById('blocoChegada').style.display = 'none';
+  }
+  function finalizar(msg) {
+    entregue = true;
+    if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+    desligarTela();
+    document.getElementById('avisoTela').style.display = 'none';
+    btnGps.style.display = 'none';
+    btnEnt.style.display = 'none';
+    document.getElementById('codigoEntrega').style.display = 'none';
+    encerrarChegada();
+    status.textContent = msg;
+  }
+  function tique() {
+    var falta = Math.max(0, Math.ceil((chegouEm + ESPERA_MS - Date.now()) / 1000));
+    document.getElementById('relogio').textContent = Math.floor(falta / 60) + ':' + ('0' + (falta % 60)).slice(-2);
+    var liberado = falta <= 0;
+    btnAusente.disabled = !liberado;
+    btnAusente.style.background = liberado ? '#6D4C41' : '#BDBDBD';
+    document.getElementById('relogio').style.color = liberado ? '#6D4C41' : '#0D47A1';
+    document.getElementById('esperaDica').style.display = liberado ? 'none' : 'block';
+  }
+  function mostrarEspera(ms) {
+    chegouEm = ms;
+    btnCheguei.style.display = 'none';
+    document.getElementById('espera').style.display = 'block';
+    document.getElementById('esperaAte').textContent = 'Cliente avisado. Espere até ' + horaBrasilia(chegouEm + ESPERA_MS);
+    tique();
+    if (!relogioId) relogioId = setInterval(tique, 1000);
+  }
+  btnCheguei.onclick = function () {
+    if (btnCheguei.disabled) return;
+    btnCheguei.disabled = true; btnCheguei.textContent = 'Lendo GPS...';
+    posicaoAgora().then(function (pos) {
+      if (!pos) { alert('Permita o acesso à localização para marcar a chegada.'); return null; }
+      return rpc('entregador_cheguei', { p_token: token, p_lat: pos.lat, p_lng: pos.lng }).then(function (r) {
+        r = String(r);
+        if (r.indexOf('longe:') === 0) { alert('Você está a ' + r.slice(6) + ' m do endereço. Chegue a até 300 m para marcar.'); return; }
+        if (r === 'sem_gps') { alert('Não foi possível ler sua localização. Tente de novo.'); return; }
+        if (r !== 'ok' && r !== 'ja') { alert('Este pedido já foi finalizado.'); return; }
+        // Relógio pelo horário gravado no banco
+        return rpc('entregador_destino', { p_token: token }).then(function (l) {
+          var ms = l && l[0] && l[0].chegou_em ? new Date(l[0].chegou_em).getTime() : Date.now();
+          mostrarEspera(ms);
+          alert('Chegada marcada. O cliente foi avisado. Espere até ' + horaBrasilia(ms + ESPERA_MS) + '.');
+        });
+      });
+    }).catch(function () { alert('Sem conexão. Tente de novo.'); })
+      .then(function () { btnCheguei.disabled = false; btnCheguei.textContent = 'Cheguei'; });
+  };
+  btnAusente.onclick = function () {
+    if (btnAusente.disabled) return;
+    if (!confirm('Ninguém apareceu?\n\nVocê esperou 6 minutos. O pedido será cancelado sem reembolso e a loja será avisada. Depois, leve o pedido de volta para a loja.')) return;
+    posicaoAgora().then(function (pos) {
+      return rpc('entregador_cliente_ausente', { p_token: token, p_lat: pos ? pos.lat : null, p_lng: pos ? pos.lng : null });
+    }).then(function (r) {
+      r = String(r);
+      if (r.indexOf('espere:') === 0) { var seg = Number(r.slice(7)) || 0; alert('Ainda não. Espere mais ' + Math.floor(seg / 60) + ':' + ('0' + (seg % 60)).slice(-2) + '.'); return; }
+      if (r !== 'ok') { alert('Este pedido já foi finalizado.'); return; }
+      finalizar('Pedido cancelado: ninguém apareceu.');
+      document.getElementById('cardPag').style.display = 'block';
+      document.getElementById('cardPag').style.background = '#EFEBE9';
+      document.getElementById('cardPag').innerHTML = '<b style="font-size:18px;color:#4E342E">Volte para a loja e devolva o pedido.</b>';
+      alert('Pedido cancelado. Volte para a loja e devolva o pedido.');
+    }).catch(function () { alert('Sem conexão. Tente de novo.'); });
+  };
+  document.getElementById('btnSemCodigo').onclick = function () {
+    if (!confirm('Cliente sem código?\n\nSó use se você entregou na mão do cliente e ele não tem o código. O cliente vai confirmar no app; sem resposta em 30 minutos, o SambaFood analisa.')) return;
+    posicaoAgora().then(function (pos) {
+      if (!pos) { alert('Permita o acesso à localização. Para usar esta opção, você precisa estar no endereço do cliente.'); return; }
+      return rpc('entregador_sem_codigo', { p_token: token, p_lat: pos.lat, p_lng: pos.lng }).then(function (r) {
+        r = String(r);
+        if (r.indexOf('longe:') === 0) { alert('Você está a ' + r.slice(6) + ' m do endereço. Chegue a até 300 m para usar esta opção.'); return; }
+        if (r === 'sem_gps') { alert('Não foi possível ler sua localização. Tente de novo.'); return; }
+        if (r === 'ja_em_analise') { alert('Este pedido já está em análise.'); return; }
+        if (r !== 'ok') { alert('Este pedido já foi finalizado.'); return; }
+        finalizar('Entrega em análise. O cliente vai confirmar no app. Obrigado!');
+        alert('Entrega em análise. O cliente vai confirmar no app. Obrigado!');
+      });
     }).catch(function () { alert('Sem conexão. Tente de novo.'); });
   };
 
@@ -215,7 +321,9 @@
     tracarRota(lat, lng); guiar(lat, lng);
   };
   rpc('entregador_destino', { p_token: token }).then(function (lista) {
-    var d = lista && lista[0]; if (!d) return;
+    var d = lista && lista[0]; if (!d) { encerrarChegada(); return; }
+    if (d.status !== 'saiu_entrega') document.getElementById('blocoChegada').style.display = 'none';
+    else if (d.chegou_em) mostrarEspera(new Date(d.chegou_em).getTime());
     if (d.metodo_pagamento) {
       var cp = document.getElementById('cardPag'), tot = Number(d.total_cliente || 0), txt;
       if (d.metodo_pagamento !== 'entrega') { cp.style.background = '#E8F5E9'; cp.innerHTML = '<b style="color:#2E7D32">✅ Já pago no app. Não cobrar nada.</b>'; }
