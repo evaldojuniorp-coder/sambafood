@@ -273,7 +273,7 @@ export default function EntregadorScreen() {
           </TouchableOpacity>
           {chatAberto && (
             <View style={{ marginTop: 12 }}>
-              <ChatPedido quem="entregador" token={String(token)} titulo="Conversa com o cliente" fechado={entregue} />
+              <ChatPedido quem="entregador" token={String(token)} titulo="Conversa com o cliente" />
             </View>
           )}
         </View>

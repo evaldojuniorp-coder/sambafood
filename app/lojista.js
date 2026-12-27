@@ -860,7 +860,6 @@ export default function LojistaScreen() {
             quem="loja"
             titulo={`Conversa com ${conversaAberta.perfis?.nome || 'o cliente'} • Pedido #${conversaAberta.id.slice(0, 6).toUpperCase()}`}
             onVoltar={() => { setConversaAberta(null); carregarConversas(loja.id); }}
-            fechado={conversaAberta.status === 'cancelado'}
             onLido={(iso) => conversaLida(conversaAberta.id, iso)}
           />
         )}

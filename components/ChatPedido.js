@@ -1,6 +1,8 @@
 // Conversa do pedido dentro do app.
 // quem: 'cliente' | 'loja' (com conta) ou 'entregador' (entra pelo link, usa o token).
 // Ninguém vê telefone aqui: é só mensagem.
+// A conversa encerra 7 horas depois do pedido ficar entregue ou cancelado (v32): o banco
+// diz se está encerrada (chat_pedido_info) e recusa mensagem nova com erro 'fechado'.
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
 import { supabase } from '../lib/supabase';
@@ -9,17 +11,28 @@ import { Ionicons } from '@expo/vector-icons';
 import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
 
 const NOME = { cliente: 'Cliente', loja: 'Loja', entregador: 'Motoboy' };
+export const TEXTO_CHAT_ENCERRADO = 'Conversa encerrada. Problemas com o pedido? Use Ajuda no pedido.';
+
+function ehFechado(erro) {
+  const msg = typeof erro === 'string' ? erro : (erro && erro.message) || '';
+  return msg.toLowerCase().includes('fechado');
+}
 
 // onLido(iso): chamado com o horário da última mensagem mostrada, para marcar a conversa como lida.
 export default function ChatPedido({ pedidoId, quem, token, titulo, onVoltar, fechado = false, onLido }) {
   const [mensagens, setMensagens] = useState(null);
   const [texto, setTexto] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const [encerrado, setEncerrado] = useState(false);
   const ativo = useRef(true);
+  const timerFim = useRef(null);
+  const somenteLeitura = fechado || encerrado;
 
   useEffect(() => {
     ativo.current = true;
+    setEncerrado(false);
     carregar();
+    verificarEncerrado();
     let canal;
     let timer;
     if (quem === 'entregador') {
@@ -33,6 +46,7 @@ export default function ChatPedido({ pedidoId, quem, token, titulo, onVoltar, fe
     return () => {
       ativo.current = false;
       if (timer) clearInterval(timer);
+      if (timerFim.current) clearTimeout(timerFim.current);
       if (canal) supabase.removeChannel(canal);
     };
   }, [pedidoId, token]);
@@ -48,6 +62,21 @@ export default function ChatPedido({ pedidoId, quem, token, titulo, onVoltar, fe
     }
   }
 
+  // Pergunta ao banco (hora do servidor) e agenda nova checagem para a hora do encerramento
+  async function verificarEncerrado() {
+    const { data, error } = await supabase.rpc('chat_pedido_info', quem === 'entregador'
+      ? { p_token: String(token) }
+      : { p_pedido: pedidoId });
+    if (!ativo.current || error || !data) return;
+    if (data.fechado) { setEncerrado(true); return; }
+    if (timerFim.current) clearTimeout(timerFim.current);
+    if (data.encerra_em) {
+      const falta = new Date(data.encerra_em).getTime() - Date.now();
+      // setTimeout aceita no máximo ~24 dias; aqui são no máximo 7 horas
+      timerFim.current = setTimeout(verificarEncerrado, Math.min(Math.max(falta, 0) + 2000, 8 * 3600 * 1000));
+    }
+  }
+
   async function enviar() {
     const t = texto.trim();
     if (!t) return;
@@ -55,13 +84,17 @@ export default function ChatPedido({ pedidoId, quem, token, titulo, onVoltar, fe
     let erro = null;
     if (quem === 'entregador') {
       const { data, error } = await supabase.rpc('entregador_enviar_mensagem', { p_token: String(token), p_texto: t });
-      erro = error || (!data ? 'fechado' : null);
+      erro = error || (!data ? 'finalizado' : null);
     } else {
       const { error } = await supabase.from('mensagens_pedido').insert({ pedido_id: pedidoId, autor_tipo: quem, texto: t });
       erro = error;
     }
     setEnviando(false);
-    if (erro) return avisar('Não foi possível enviar', erro === 'fechado' ? 'Este pedido já foi finalizado.' : 'Verifique sua internet e tente de novo.');
+    if (erro && ehFechado(erro)) {
+      setEncerrado(true);
+      return avisar('Conversa encerrada', TEXTO_CHAT_ENCERRADO);
+    }
+    if (erro) return avisar('Não foi possível enviar', erro === 'finalizado' ? 'Este pedido já foi finalizado.' : 'Verifique sua internet e tente de novo.');
     setTexto('');
     carregar();
   }
@@ -78,7 +111,7 @@ export default function ChatPedido({ pedidoId, quem, token, titulo, onVoltar, fe
 
       {mensagens === null && <ActivityIndicator style={{ marginTop: 20 }} color={cores.primaria} />}
       {mensagens !== null && mensagens.length === 0 && (
-        <Text style={s.vazio}>Nenhuma mensagem ainda. Escreva abaixo.</Text>
+        <Text style={s.vazio}>{somenteLeitura ? 'Nenhuma mensagem.' : 'Nenhuma mensagem ainda. Escreva abaixo.'}</Text>
       )}
       {(mensagens || []).map((m) => {
         const minha = m.autor_tipo === quem;
@@ -91,7 +124,14 @@ export default function ChatPedido({ pedidoId, quem, token, titulo, onVoltar, fe
         );
       })}
 
-      {!fechado && (
+      {somenteLeitura && (
+        <View style={s.encerrado}>
+          <Ionicons name="lock-closed-outline" size={16} color={cores.textoMedio} />
+          <Text style={s.encerradoTxt}>{TEXTO_CHAT_ENCERRADO}</Text>
+        </View>
+      )}
+
+      {!somenteLeitura && (
         <View style={s.card}>
           <TextInput style={s.input} placeholder={quem === 'entregador' ? 'Ex.: Não estou achando sua casa' : 'Escreva sua mensagem...'} value={texto} onChangeText={setTexto} multiline maxLength={1000} />
           <TouchableOpacity style={[s.btn, enviando && { opacity: 0.6 }]} onPress={enviar} disabled={enviando}>
@@ -118,5 +158,7 @@ const s = StyleSheet.create({
   hora: { fontSize: fonte.tamanho.xs, color: cores.textoSuave, marginTop: espaco.xs, textAlign: 'right' },
   input: { backgroundColor: cores.superficieAlt, borderRadius: raio.md, padding: espaco.md, minHeight: 50, fontSize: fonte.tamanho.base, color: cores.texto, borderWidth: 1, borderColor: cores.borda },
   btn: { backgroundColor: cores.primaria, paddingVertical: espaco.md + 1, borderRadius: raio.pill, alignItems: 'center', marginTop: espaco.sm, ...sombras.suave },
+  encerrado: { flexDirection: 'row', alignItems: 'center', gap: espaco.sm, backgroundColor: cores.superficieAlt, borderRadius: raio.lg, padding: espaco.md, marginTop: espaco.sm, borderWidth: 1, borderColor: cores.borda },
+  encerradoTxt: { flex: 1, color: cores.textoMedio, fontSize: fonte.tamanho.sm, lineHeight: 19 },
   txtBranco: { color: cores.branco, fontWeight: fonte.peso.negrito, textAlign: 'center' },
 });

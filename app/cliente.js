@@ -1417,7 +1417,6 @@ export default function ClienteScreen() {
             quem="cliente"
             titulo={`Conversa com ${chatPedido.lojas?.nome || 'a loja'} • Pedido #${chatPedido.id.slice(0, 6).toUpperCase()}`}
             onVoltar={() => { abrirChat(chatPedido).then(() => setChatPedido(null)); }}
-            fechado={chatPedido.status === 'cancelado'}
           />
         )}
 
