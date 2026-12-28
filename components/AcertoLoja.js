@@ -55,6 +55,11 @@ export default function AcertoLoja({ loja, configApp, acertos, onMudou }) {
 
   const saldo = Number(loja.saldo_carteira) || 0;
   const divida = sit ? Number(sit.divida) : Math.max(-saldo, 0);
+  const mensal = Number(sit?.mensalidade_aberta || 0);
+  const mensalPrazo = Number(sit?.mensalidade_no_prazo || 0);
+  const comissao = Math.max(divida - mensal, 0);
+  const contaTrava = sit && sit.divida_trava != null ? Number(sit.divida_trava) : divida;
+  const vence = sit?.mensalidade_vence ? String(sit.mensalidade_vence).slice(8, 10) + '/' + String(sit.mensalidade_vence).slice(5, 7) : '';
   const teto = Number(sit?.teto ?? configApp?.teto_acerto ?? 100);
   const perc = String(Number(configApp?.abatimento_divida_perc ?? 30)).replace('.', ',');
   const marcado = !!sit?.marcado;
@@ -72,14 +77,20 @@ export default function AcertoLoja({ loja, configApp, acertos, onMudou }) {
       )}
       {!bloqueada && marcado && (
         <View style={[s.alerta, { backgroundColor: '#FFF4E5' }]}>
-          <Text style={[s.alertaTxt, { color: '#8A4B00' }]}>A comissão pendente passou de R$ {fmt(teto)}. Pague o Pix de acerto antes de fechar hoje; se não pagar, a loja não abre no próximo turno.</Text>
+          <Text style={[s.alertaTxt, { color: '#8A4B00' }]}>O valor pendente passou de R$ {fmt(teto)}. Pague o Pix de acerto antes de fechar hoje; se não pagar, a loja não abre no próximo turno.</Text>
         </View>
       )}
 
       <View style={s.linha}>
         <Text style={s.rotulo}>Comissão pendente de pedidos pagos na entrega</Text>
-        <Text style={[s.valor, { color: divida > 0 ? '#B3261E' : '#2E7D32' }]}>R$ {fmt(divida)}</Text>
+        <Text style={[s.valor, { color: comissao > 0 ? '#B3261E' : '#2E7D32' }]}>R$ {fmt(comissao)}</Text>
       </View>
+      {mensal > 0 && (
+        <View style={s.linha}>
+          <Text style={s.rotulo}>{mensalPrazo > 0 ? 'Mensalidade do plano (vence ' + vence + ', ainda não conta no limite)' : 'Mensalidade do plano (vencida, conta no limite)'}</Text>
+          <Text style={[s.valor, { color: mensalPrazo > 0 ? '#E65100' : '#B3261E' }]}>R$ {fmt(mensal)}</Text>
+        </View>
+      )}
       {saldo > 0 && (
         <View style={s.linha}>
           <Text style={s.rotulo}>A receber do SambaFood (cupons do app)</Text>
@@ -90,8 +101,8 @@ export default function AcertoLoja({ loja, configApp, acertos, onMudou }) {
         <Text style={s.rotulo}>Limite antes do Pix de acerto</Text>
         <Text style={s.valorPeq}>R$ {fmt(teto)}</Text>
       </View>
-      {divida > 0 && teto > 0 && (
-        <View style={s.barra}><View style={[s.barraCheia, { width: `${Math.min(100, (divida / teto) * 100)}%`, backgroundColor: cor }]} /></View>
+      {contaTrava > 0 && teto > 0 && (
+        <View style={s.barra}><View style={[s.barraCheia, { width: `${Math.min(100, (contaTrava / teto) * 100)}%`, backgroundColor: cor }]} /></View>
       )}
 
       <Text style={s.explica}>

@@ -30,7 +30,6 @@ export default function PlanoLoja({ loja, escolhido, onEscolher, onAtualizar }) 
   const atual = loja ? planos.find((p) => p.id === loja.plano_id) : null;
   const proximo = loja?.plano_proximo ? planos.find((p) => p.id === loja.plano_proximo) : null;
   const hoje = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 7); // AAAA-MM em Brasília
-  const trocouEsteMes = !!loja?.plano_trocado_em && String(loja.plano_trocado_em).slice(0, 7) === hoje;
   const selecionado = loja ? (proximo || atual)?.id : escolhido || 'bairro';
   const temTroca = !!(loja && proximo && proximo.id !== loja.plano_id);
   const [ano, mes] = hoje.split('-').map(Number);
@@ -40,21 +39,20 @@ export default function PlanoLoja({ loja, escolhido, onEscolher, onAtualizar }) 
   async function escolher(p) {
     if (!loja) return onEscolher && onEscolher(p.id);
     if (p.id === selecionado) return;
-    if (trocouEsteMes) return avisar('Plano', 'Você já mudou de plano este mês. Dá para mudar de novo a partir do dia 1.');
     const voltar = p.id === loja.plano_id;
     const ok = await confirmar(
-      voltar ? `Continuar no ${p.nome}?` : `Mudar para o ${p.nome}?`,
+      voltar ? 'Desistir da troca de plano?' : `Mudar para o ${p.nome}?`,
       voltar
-        ? 'A troca agendada é cancelada e você continua no plano atual.'
-        : `${textoPlano(p)}. A troca vale a partir do dia 1 do próximo mês. Depois de confirmar, só dá para mudar de novo no mês que vem.`,
-      'Confirmar'
+        ? `Você desiste de mudar para o ${proximo ? proximo.nome : 'outro plano'} a partir de ${dia1} e continua no ${p.nome}.`
+        : `${textoPlano(p)}. Até ${ultimoDia} você continua no ${atual ? atual.nome : 'plano atual'}. A partir de ${dia1}, seu plano será o ${p.nome}.`,
+      voltar ? 'Desistir' : 'Confirmar'
     );
     if (!ok) return;
     setSalvando(true);
     const { error } = await supabase.rpc('escolher_plano', { p_plano: p.id });
     setSalvando(false);
     if (error) return avisar('Não foi possível mudar', error.message);
-    avisar('Pronto!', voltar ? `Você continua no ${p.nome}.` : `Até o fim do mês você segue no ${atual ? atual.nome : 'plano atual'}. A partir do dia 1, seu plano será o ${p.nome}.`);
+    avisar('Pronto!', voltar ? `Troca cancelada. Você continua no ${p.nome}.` : `Até o fim do mês você segue no ${atual ? atual.nome : 'plano atual'}. A partir do dia 1, seu plano será o ${p.nome}.`);
     onAtualizar && onAtualizar();
   }
 
@@ -85,8 +83,8 @@ export default function PlanoLoja({ loja, escolhido, onEscolher, onAtualizar }) 
       {salvando && <ActivityIndicator style={{ marginTop: 8 }} />}
       <Text style={[st.txt, { marginTop: 8, fontSize: 12 }]}>
         {loja
-          ? (trocouEsteMes ? 'Você já mudou de plano este mês. Nova troca a partir do dia 1.' : 'Pode trocar 1 vez por mês. A troca vale a partir do dia 1 do mês seguinte.')
-          : 'Você pode trocar depois, 1 vez por mês.'}
+          ? 'Pode mudar a escolha até o fim do mês. O plano escolhido vale a partir do dia 1.'
+          : 'Você pode trocar depois. A troca vale sempre a partir do dia 1.'}
       </Text>
     </View>
   );
