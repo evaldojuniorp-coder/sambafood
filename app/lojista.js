@@ -22,6 +22,7 @@ import ExtratoLoja from '../components/ExtratoLoja';
 import ContaLegal from '../components/ContaLegal';
 import GruposOpcoes from '../components/GruposOpcoes';
 import AcertoLoja from '../components/AcertoLoja';
+import DadosFiscais, { AvisoFiscal } from '../components/DadosFiscais';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { EMAIL_SUPORTE } from '../lib/contato';
@@ -70,6 +71,7 @@ export default function LojistaScreen() {
   const [latLoja, setLatLoja] = useState(null);
   const [lngLoja, setLngLoja] = useState(null);
   const [aberta, setAberta] = useState(true);
+  const [fiscal, setFiscal] = useState(null); // dados fiscais (v36): loja_fiscal_situacao
   const [horarioAuto, setHorarioAuto] = useState(false);
   const [aceitaRetirada, setAceitaRetirada] = useState(false);
   const [formasEntrega, setFormasEntrega] = useState(['dinheiro', 'pix', 'credito', 'debito']);
@@ -234,6 +236,7 @@ export default function LojistaScreen() {
       const { data: acs } = await supabase.from('acertos').select('valor, criado_em').eq('loja_id', data.id).order('criado_em', { ascending: false }).limit(6);
       setAcertosLoja(acs || []);
       setLoja(data);
+      carregarFiscal(data.id);
       setNomeLoja(data.nome);
       setCategoriasLoja(Array.isArray(data.categorias) && data.categorias.length ? data.categorias : CATEGORIAS_LOJA.filter((c) => c.toLowerCase() === String(data.categoria || '').trim().toLowerCase()));
       setLatLoja(data.latitude);
@@ -265,6 +268,11 @@ export default function LojistaScreen() {
     } else {
       setAba('config');
     }
+  }
+
+  async function carregarFiscal(id) {
+    const { data } = await supabase.rpc('loja_fiscal_situacao', { p_loja: id });
+    if (data) setFiscal(data);
   }
 
   // Um canal só por loja: carregarLoja roda de novo a cada mudança de pedido e antes abria outro canal a cada vez
@@ -610,6 +618,7 @@ export default function LojistaScreen() {
   ];
   const situacaoLoja = !loja ? null
     : !loja.ativa ? { txt: 'Fora do app', cor: cores.erro, fundo: '#FDECEC' }
+    : fiscal?.bloqueada ? { txt: 'Fechada: faltam dados fiscais', cor: cores.erro, fundo: '#FDECEC' }
     : pausadaAte ? { txt: `Pausada até ${String(pausadaAte.getHours()).padStart(2, '0')}:${String(pausadaAte.getMinutes()).padStart(2, '0')}`, cor: cores.alerta, fundo: cores.alertaClaro }
     : loja.aberta ? { txt: 'Aberta', cor: cores.sucesso, fundo: cores.sucessoClaro }
     : { txt: 'Fechada', cor: cores.textoSuave, fundo: cores.superficieAlt };
@@ -687,6 +696,7 @@ export default function LojistaScreen() {
             onLido={(iso) => conversaLida(chatPedido.id, iso)}
           />
         )}
+        {(aba === 'pedidos' || aba === 'config') && !chatPedido && loja && <AvisoFiscal fiscal={fiscal} onPress={() => setAba('config')} />}
         {aba === 'pedidos' && !chatPedido && loja && <OcorrenciasLoja loja={loja} />}
         {aba === 'pedidos' && !chatPedido && loja && (
           <View style={s.card}>
@@ -1011,6 +1021,8 @@ export default function LojistaScreen() {
 
             {loja && <PlanoLoja loja={loja} onAtualizar={() => carregarLoja(userId)} />}
 
+            {loja && <DadosFiscais loja={loja} fiscal={fiscal} onSalvo={() => carregarFiscal(loja.id)} />}
+
             {loja && (
               <View style={[s.card, { borderLeftWidth: 5, borderLeftColor: cores.primaria }]}>
                 <Text style={s.titulo}>Link da sua loja</Text>
@@ -1111,8 +1123,8 @@ export default function LojistaScreen() {
                 </View>
               ) : (
                 <View style={s.rowBetween}>
-                  <Text style={s.txt}>Loja Aberta:</Text>
-                  <Switch value={aberta} onValueChange={setAberta} />
+                  <Text style={s.txt}>Loja Aberta:{fiscal?.bloqueada ? ' (preencha os dados fiscais)' : ''}</Text>
+                  <Switch value={aberta && !fiscal?.bloqueada} disabled={!!fiscal?.bloqueada} onValueChange={setAberta} />
                 </View>
               )}
               <TextInput style={s.input} placeholder="Nome do Estabelecimento" value={nomeLoja} onChangeText={setNomeLoja} />

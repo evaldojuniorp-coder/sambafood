@@ -9,6 +9,7 @@ import { supabase } from '../lib/supabase';
 import { avisar } from '../lib/avisar';
 import { copiar } from '../lib/compartilhar';
 import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
+import { CorrigirFiscalAdmin, SeloFiscal } from './DadosFiscais';
 
 const DESCRICAO = 'Serviço de intermediação de pedidos – SambaFood';
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
@@ -46,8 +47,7 @@ function lerData(txt) {
 export default function NotasAdmin() {
   const [mes, setMes] = useState(mesAnterior());
   const [linhas, setLinhas] = useState(null);
-  const [editandoDoc, setEditandoDoc] = useState(null); // loja_id
-  const [doc, setDoc] = useState('');
+  const [editandoDoc, setEditandoDoc] = useState(null); // loja_id (corrigindo dados fiscais)
   const [emitindo, setEmitindo] = useState(null); // loja_id
   const [numero, setNumero] = useState('');
   const [dataEmissao, setDataEmissao] = useState('');
@@ -66,6 +66,7 @@ export default function NotasAdmin() {
     const txt = [
       `Tomador: ${l.loja_nome}`,
       `${l.cpf_cnpj ? `${tipoDoc(l.cpf_cnpj)}: ${formatarDoc(l.cpf_cnpj)}` : 'CPF/CNPJ: não cadastrado'}`,
+      ...(l.fiscal_nome ? [`${tipoDoc(l.cpf_cnpj) === 'CNPJ' ? 'Razão social' : 'Nome'}: ${l.fiscal_nome}`] : []),
       `Mês de referência: ${mesCurto(mes)}`,
       `Descrição: ${DESCRICAO}`,
       `Valor: R$ ${fmt(l.total)}`,
@@ -74,13 +75,36 @@ export default function NotasAdmin() {
     avisar(ok ? 'Texto copiado' : 'Não foi possível copiar', ok ? 'Cole no emissor de notas.' : txt);
   }
 
-  async function salvarDoc(l) {
-    setSalvando(true);
-    const { error } = await supabase.rpc('admin_salvar_documento', { p_loja: l.loja_id, p_doc: doc });
-    setSalvando(false);
+  async function marcarTeste(l, teste) {
+    const { error } = await supabase.rpc('admin_marcar_teste', { p_loja: l.loja_id, p_teste: teste });
     if (error) return avisar('Não foi possível salvar', error.message);
-    setEditandoDoc(null);
     carregar();
+  }
+
+  // CPF/CNPJ, nome/razão social, selo e botão corrigir (correção só pelo admin)
+  function blocoFiscal(l) {
+    if (editandoDoc === l.loja_id) {
+      return (
+        <View style={{ marginTop: espaco.sm }}>
+          <CorrigirFiscalAdmin lojaId={l.loja_id} onSalvo={() => { setEditandoDoc(null); carregar(); }} onCancelar={() => setEditandoDoc(null)} />
+        </View>
+      );
+    }
+    return (
+      <View style={{ marginTop: espaco.xs }}>
+        {l.cpf_cnpj ? (
+          <View style={[st.linhaEntre, { justifyContent: 'flex-start', flexWrap: 'wrap' }]}>
+            <Text style={st.txt}>{tipoDoc(l.cpf_cnpj)} {formatarDoc(l.cpf_cnpj)}</Text>
+            <SeloFiscal verificado={l.verificado} />
+          </View>
+        ) : <Text style={[st.txt, { color: cores.erro }]}>CPF ou CNPJ não cadastrado</Text>}
+        {!!l.fiscal_nome && <Text style={st.txt}>{l.fiscal_nome}{l.fiscal_situacao ? ` • ${l.fiscal_situacao}` : ''}</Text>}
+        <View style={[st.linhaEntre, { justifyContent: 'flex-start', gap: espaco.lg }]}>
+          <TouchableOpacity onPress={() => setEditandoDoc(l.loja_id)}><Text style={st.link}>{l.cpf_cnpj ? 'Corrigir dados fiscais' : 'Cadastrar dados fiscais'}</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => marcarTeste(l, true)}><Text style={[st.link, { color: cores.textoSuave }]}>Marcar como teste</Text></TouchableOpacity>
+        </View>
+      </View>
+    );
   }
 
   function abrirEmissao(l) {
@@ -101,8 +125,10 @@ export default function NotasAdmin() {
     carregar();
   }
 
-  const comValor = (linhas || []).filter((l) => Number(l.total) > 0 || l.nota_numero);
-  const semValor = (linhas || []).filter((l) => !(Number(l.total) > 0 || l.nota_numero));
+  const reais = (linhas || []).filter((l) => !l.teste);
+  const lojasTeste = (linhas || []).filter((l) => l.teste);
+  const comValor = reais.filter((l) => Number(l.total) > 0 || l.nota_numero);
+  const semValor = reais.filter((l) => !(Number(l.total) > 0 || l.nota_numero));
   const totalGeral = comValor.reduce((a, l) => a + Number(l.total || 0), 0);
   const emitidas = comValor.filter((l) => l.nota_numero).length;
   const ehMesFuturo = mes > `${hojeBR().slice(0, 7)}-01`;
@@ -141,19 +167,7 @@ export default function NotasAdmin() {
                     : <Text style={[st.selo, { color: cores.alerta, backgroundColor: cores.alertaClaro }]}>A emitir</Text>}
                 </View>
 
-                {editandoDoc === l.loja_id ? (
-                  <View style={st.linhaForm}>
-                    <TextInput style={[st.input, { flex: 1 }]} placeholder="CPF ou CNPJ (só números)" keyboardType="number-pad" value={doc} onChangeText={setDoc} maxLength={18} />
-                    <TouchableOpacity style={st.btnPequeno} onPress={() => salvarDoc(l)} disabled={salvando}><Text style={st.txtBranco}>Salvar</Text></TouchableOpacity>
-                    <TouchableOpacity style={st.btnTexto} onPress={() => setEditandoDoc(null)}><Text style={st.btnTextoTxt}>Voltar</Text></TouchableOpacity>
-                  </View>
-                ) : (
-                  <TouchableOpacity onPress={() => { setEditandoDoc(l.loja_id); setDoc(l.cpf_cnpj || ''); }}>
-                    <Text style={[st.txt, !l.cpf_cnpj && { color: cores.erro }]}>
-                      {l.cpf_cnpj ? `${tipoDoc(l.cpf_cnpj)} ${formatarDoc(l.cpf_cnpj)}` : 'CPF ou CNPJ não cadastrado'} <Text style={st.link}>{l.cpf_cnpj ? 'Alterar' : 'Cadastrar'}</Text>
-                    </Text>
-                  </TouchableOpacity>
-                )}
+                {blocoFiscal(l)}
 
                 <View style={st.valores}>
                   <View style={st.linhaEntre}><Text style={st.txt}>Comissão ({l.pedidos} pedido(s) entregue(s))</Text><Text style={st.valor}>R$ {fmt(l.comissao)}</Text></View>
@@ -202,10 +216,24 @@ export default function NotasAdmin() {
             );
           })}
 
-          {semValor.length > 0 && (
-            <Text style={[st.txt, { marginTop: espaco.sm, color: cores.textoSuave }]}>
-              Sem valor no mês: {semValor.map((l) => l.loja_nome).join(', ')}.
-            </Text>
+          {semValor.length > 0 && <Text style={[st.rotulo, { marginTop: espaco.sm, marginBottom: espaco.sm }]}>Sem valor no mês</Text>}
+          {semValor.map((l) => (
+            <View key={l.loja_id} style={st.card}>
+              <Text style={st.titulo}>{l.loja_nome}</Text>
+              {blocoFiscal(l)}
+            </View>
+          ))}
+
+          {lojasTeste.length > 0 && (
+            <View style={[st.card, { backgroundColor: cores.superficieAlt }]}>
+              <Text style={st.rotulo}>Lojas de teste (isentas de dados fiscais e fora das notas)</Text>
+              {lojasTeste.map((l) => (
+                <View key={l.loja_id} style={[st.linhaEntre, { marginTop: espaco.sm }]}>
+                  <Text style={[st.txt, { flex: 1 }]}>{l.loja_nome}</Text>
+                  <TouchableOpacity onPress={() => marcarTeste(l, false)}><Text style={st.link}>Desmarcar teste</Text></TouchableOpacity>
+                </View>
+              ))}
+            </View>
           )}
           <Text style={[st.txt, { marginTop: espaco.md, color: cores.textoSuave, fontSize: fonte.tamanho.sm }]}>
             Comissão dos pedidos entregues criados no mês (só sobre produtos). Mensalidade: a lançada no mês para o plano da loja. Estornos: a comissão do valor devolvido nas ocorrências resolvidas no mês.
