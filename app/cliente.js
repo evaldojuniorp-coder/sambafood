@@ -1014,6 +1014,7 @@ export default function ClienteScreen() {
     return (p.mensagens_pedido || []).filter((m) => m.autor_tipo !== 'cliente' && (!visto || new Date(m.criado_em) > visto)).length;
   }
   const totalNaoLidas = meusPedidos.reduce((acc, p) => acc + naoLidas(p), 0);
+  const emAndamento = meusPedidos.filter((p) => ['pendente', 'preparo', 'saiu_entrega'].includes(p.status)).length;
   async function abrirChat(p) {
     setChatPedido(p);
     const novo = { ...vistoChat, [p.id]: new Date().toISOString() };
@@ -1045,7 +1046,7 @@ export default function ClienteScreen() {
           <Text style={[s.tabTxt, aba === 'lojas' && s.tabTxtAtiva]}>Lojas</Text>
         </TouchableOpacity>
         <TouchableOpacity style={[s.tab, aba === 'pedidos' && s.tabAtiva]} onPress={() => { setAba('pedidos'); setChatPedido(null); }}>
-          <Text style={[s.tabTxt, aba === 'pedidos' && s.tabTxtAtiva]}>Meus Pedidos{totalNaoLidas > 0 ? `  (${totalNaoLidas})` : ''}</Text>
+          <Text style={[s.tabTxt, aba === 'pedidos' && s.tabTxtAtiva]}>Meus Pedidos{emAndamento > 0 ? '  (' + emAndamento + ')' : ''}</Text>
         </TouchableOpacity>
         <TouchableOpacity style={[s.tab, aba === 'conta' && s.tabAtiva]} onPress={() => { setAba('conta'); carregarIndicacao(); }}>
           <Text style={[s.tabTxt, aba === 'conta' && s.tabTxtAtiva]}>Minha Conta</Text>
