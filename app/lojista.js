@@ -104,6 +104,7 @@ export default function LojistaScreen() {
   const [addNome, setAddNome] = useState('');
   const [addPreco, setAddPreco] = useState('');
   const [pedidos, setPedidos] = useState([]);
+  const [ausentes, setAusentes] = useState([]); // cancelados por cliente ausente há menos de 10 min
 
   // Cupons da loja
   const [cupons, setCupons] = useState([]);
@@ -431,6 +432,21 @@ export default function LojistaScreen() {
   async function carregarPedidos(lojaId) {
     const { data } = await supabase.from('pedidos').select('*, pedido_itens(*), perfis(nome)').eq('loja_id', lojaId).neq('status', 'aguardando_pagamento').neq('status', 'cancelado').order('criado_em', { ascending: false });
     if (data) setPedidos(data);
+    const desde = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    const { data: aus } = await supabase.from('pedidos').select('id, cancelado_em, perfis(nome)').eq('loja_id', lojaId)
+      .eq('status', 'cancelado').like('motivo_cancelamento', 'Cliente não foi encontrado%').gte('cancelado_em', desde);
+    setAusentes(aus || []);
+  }
+
+  async function desfazerAusente(p) {
+    const ok = await confirmar('O cliente apareceu?', 'O pedido volta para "saiu para entrega" e o cliente é avisado.', 'Desfazer');
+    if (!ok) return;
+    const { data, error } = await supabase.rpc('loja_desfazer_ausente', { p_pedido: p.id });
+    if (error) return avisar('Ops', 'Não foi possível desfazer. Tente de novo.');
+    if (data === 'prazo') avisar('Prazo encerrado', 'Já passaram 10 minutos do cancelamento.');
+    else if (data !== 'ok') avisar('Ops', 'Este pedido não pode mais voltar.');
+    else avisar('Entrega retomada', 'O cliente foi avisado.');
+    carregarPedidos(loja.id);
   }
 
   async function capturarGpsLoja() {
@@ -698,6 +714,14 @@ export default function LojistaScreen() {
         )}
         {(aba === 'pedidos' || aba === 'config') && !chatPedido && loja && <AvisoFiscal fiscal={fiscal} onPress={() => setAba('config')} />}
         {aba === 'pedidos' && !chatPedido && loja && <OcorrenciasLoja loja={loja} />}
+        {aba === 'pedidos' && !chatPedido && ausentes.map((p) => (
+          <View key={p.id} style={[s.card, { borderLeftWidth: 4, borderLeftColor: cores.sucesso }]}>
+            <Text style={s.txt}>{'Pedido #' + p.id.slice(0, 6).toUpperCase() + ' cancelado: ' + (p.perfis?.nome || 'o cliente') + ' não apareceu.'}</Text>
+            <TouchableOpacity style={{ marginTop: 8, backgroundColor: cores.sucesso, borderRadius: 8, padding: 10, alignItems: 'center' }} onPress={() => desfazerAusente(p)}>
+              <Text style={{ color: '#FFF', fontWeight: 'bold' }}>Cliente apareceu, desfazer</Text>
+            </TouchableOpacity>
+          </View>
+        ))}
         {aba === 'pedidos' && !chatPedido && loja && (
           <View style={s.card}>
             <Text style={s.titulo}>Movimento agora</Text>

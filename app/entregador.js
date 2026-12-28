@@ -28,6 +28,7 @@ export default function EntregadorScreen() {
   const [chegouEm, setChegouEm] = useState(null);
   const [agora, setAgora] = useState(Date.now());
   const [ocupado, setOcupado] = useState(false);
+  const [ausenteEm, setAusenteEm] = useState(null); // cancelou por cliente ausente: pode desfazer em 10 min
 
   // Busca o destino para desenhar a rota na tela (app e navegador)
   useEffect(() => {
@@ -109,7 +110,22 @@ export default function EntregadorScreen() {
     setSegundoPlano(false);
     setAtivo(false);
     setEntregue(true);
-    avisar('Pedido cancelado', 'Ninguém apareceu. Volte para a loja e devolva o pedido.');
+    setAusenteEm(Date.now());
+    avisar('Pedido cancelado', 'Ninguém apareceu. Volte para a loja e devolva o pedido. Se o cliente aparecer em até 10 minutos, toque em "Cliente apareceu, desfazer".');
+  }
+
+  async function desfazerAusente() {
+    const ok = await confirmar('O cliente apareceu?', 'O pedido volta para entrega. Peça o código de 4 dígitos ao entregar.', 'Desfazer');
+    if (!ok) return;
+    const { data, error } = await supabase.rpc('entregador_desfazer_ausente', { p_token: String(token) });
+    if (error) return avisar('Ops', 'Não foi possível desfazer. Tente de novo.');
+    if (data === 'prazo') { setAusenteEm(null); return avisar('Prazo encerrado', 'Já passaram 10 minutos do cancelamento.'); }
+    if (data !== 'ok') { setAusenteEm(null); return avisar('Ops', 'Este pedido não pode mais voltar.'); }
+    setAusenteEm(null);
+    setEntregue(false);
+    const { data: dest } = await supabase.rpc('entregador_destino', { p_token: String(token) });
+    if (dest && dest[0]) setDestino(dest[0]);
+    avisar('Entrega retomada', 'O cliente e a loja foram avisados. Peça o código de 4 dígitos.');
   }
 
   const faltaSeg = chegouEm ? Math.max(0, Math.ceil((chegouEm + ESPERA_MS - agora) / 1000)) : null;
@@ -229,7 +245,16 @@ export default function EntregadorScreen() {
           <Text style={s.btnTxt}>Abrir no app (GPS com a tela desligada)</Text>
         </TouchableOpacity>
       ) : null}
-      {entregue ? (
+      {entregue && ausenteEm ? (
+        <View style={{ marginTop: 24 }}>
+          <Text style={[s.txt, { fontWeight: 'bold' }]}>Pedido cancelado: cliente não apareceu</Text>
+          {Date.now() - ausenteEm < 10 * 60 * 1000 ? (
+            <TouchableOpacity style={[s.btn, { backgroundColor: '#2E7D32', marginTop: 12 }]} onPress={desfazerAusente}>
+              <Text style={s.btnTxt}>Cliente apareceu, desfazer</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : entregue ? (
         <Text style={[s.txt, { marginTop: 24, color: '#2E7D32', fontWeight: 'bold' }]}>Pedido entregue</Text>
       ) : (
         <View style={{ marginTop: 16 }}>
