@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Share } from 'react-native';
 import { supabase } from '../lib/supabase';
+import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
 import { compartilhar } from '../lib/compartilhar';
 import { baixarPdfExtrato } from '../lib/extratoPdf';
 
@@ -118,7 +119,7 @@ export default function ExtratoLoja({ loja }) {
             <View style={st.linha}><Text style={st.txt}>Pago online</Text><Text style={st.valor}>R$ {fmt(online)}</Text></View>
             <View style={st.linha}><Text style={st.txt}>Pago na entrega/retirada</Text><Text style={st.valor}>R$ {fmt(naEntrega)}</Text></View>
             <View style={st.linha}><Text style={st.txt}>Ticket médio</Text><Text style={st.valor}>R$ {fmt(ticket)}</Text></View>
-            <TouchableOpacity style={[st.btn, { backgroundColor: '#EA1D2C' }]} onPress={baixarPdf} disabled={gerandoPdf}>
+            <TouchableOpacity style={[st.btn, { backgroundColor: cores.primaria }]} onPress={baixarPdf} disabled={gerandoPdf}>
               <Text style={st.btnTxt}>{gerandoPdf ? 'Gerando PDF...' : 'Baixar PDF'}</Text>
             </TouchableOpacity>
             {qtd > 0 && (
@@ -166,20 +167,20 @@ export default function ExtratoLoja({ loja }) {
 }
 
 const st = StyleSheet.create({
-  periodos: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
-  chip: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 20, backgroundColor: '#eee' },
-  chipAtivo: { backgroundColor: '#EA1D2C' },
-  chipTxt: { color: '#333', fontWeight: '600' },
-  chipTxtAtivo: { color: '#fff' },
-  card: { backgroundColor: '#fff', borderRadius: 10, padding: 14, marginBottom: 12, elevation: 2 },
-  titulo: { fontSize: 16, fontWeight: 'bold', color: '#222', marginBottom: 6 },
-  sub: { fontSize: 15, fontWeight: 'bold', color: '#444', marginVertical: 8 },
+  periodos: { flexDirection: 'row', flexWrap: 'wrap', gap: espaco.sm, marginBottom: espaco.md },
+  chip: { paddingVertical: espaco.sm, paddingHorizontal: espaco.lg - 2, borderRadius: raio.pill, backgroundColor: cores.superficie, borderWidth: 1, borderColor: cores.borda },
+  chipAtivo: { backgroundColor: cores.primaria, borderColor: cores.primaria },
+  chipTxt: { color: cores.textoMedio, fontWeight: fonte.peso.semi },
+  chipTxtAtivo: { color: cores.branco },
+  card: { backgroundColor: cores.superficie, borderRadius: raio.lg, padding: espaco.lg - 2, marginBottom: espaco.md, borderWidth: 1, borderColor: cores.borda, ...sombras.suave },
+  titulo: { fontSize: fonte.tamanho.lg - 1, fontWeight: fonte.peso.negrito, color: cores.texto, marginBottom: espaco.sm - 2 },
+  sub: { fontSize: fonte.tamanho.base, fontWeight: fonte.peso.negrito, color: cores.texto, marginVertical: espaco.sm },
   linha: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 },
-  txt: { fontSize: 14, color: '#555' },
-  valor: { fontSize: 14, fontWeight: 'bold', color: '#222' },
-  verde: { color: '#2E7D32' },
-  itens: { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#eee' },
-  btn: { marginTop: 12, backgroundColor: '#1E88E5', padding: 12, borderRadius: 8, alignItems: 'center' },
-  btnTxt: { color: '#fff', fontWeight: 'bold' },
-  aviso: { textAlign: 'center', color: '#777', marginTop: 20 },
+  txt: { fontSize: fonte.tamanho.md, color: cores.textoMedio },
+  valor: { fontSize: fonte.tamanho.md, fontWeight: fonte.peso.negrito, color: cores.texto },
+  verde: { color: cores.sucesso },
+  itens: { marginTop: espaco.sm, paddingTop: espaco.sm, borderTopWidth: 1, borderTopColor: cores.borda },
+  btn: { marginTop: espaco.md, backgroundColor: cores.info, paddingVertical: espaco.md + 1, borderRadius: raio.pill, alignItems: 'center' },
+  btnTxt: { color: cores.branco, fontWeight: fonte.peso.negrito },
+  aviso: { textAlign: 'center', color: cores.textoSuave, marginTop: espaco.xl },
 });

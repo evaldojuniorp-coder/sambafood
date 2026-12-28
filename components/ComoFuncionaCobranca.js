@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { supabase } from '../lib/supabase';
+import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
 import { textoPlano } from './PlanoLoja';
 
 // Explica ao lojista como o SambaFood cobra (planos Bairro e Parceiro, v19).
@@ -67,10 +68,10 @@ export default function ComoFuncionaCobranca({ abertoInicial = false }) {
 }
 
 const st = StyleSheet.create({
-  card: { backgroundColor: '#FFF', borderRadius: 12, padding: 16, marginBottom: 14, elevation: 2, borderLeftWidth: 5, borderLeftColor: '#1E88E5' },
-  titulo: { fontSize: 17, fontWeight: 'bold', color: '#222', marginBottom: 6 },
-  sub: { fontSize: 15, fontWeight: 'bold', color: '#333', marginTop: 10, marginBottom: 4 },
-  item: { color: '#555', fontSize: 14, marginBottom: 4 },
-  txt: { color: '#555', fontSize: 14, marginBottom: 2 },
-  b: { fontWeight: 'bold', color: '#333' },
+  card: { backgroundColor: cores.superficie, borderRadius: raio.lg, padding: espaco.lg - 2, marginBottom: espaco.md, borderWidth: 1, borderColor: cores.borda, ...sombras.suave, borderLeftWidth: 4, borderLeftColor: cores.info },
+  titulo: { fontSize: fonte.tamanho.lg - 1, fontWeight: fonte.peso.negrito, color: cores.texto, marginBottom: espaco.sm - 2 },
+  sub: { fontSize: fonte.tamanho.base, fontWeight: fonte.peso.negrito, color: cores.texto, marginTop: espaco.sm + 2, marginBottom: 4 },
+  item: { color: cores.textoMedio, fontSize: fonte.tamanho.md, marginBottom: 4, lineHeight: 20 },
+  txt: { color: cores.textoMedio, fontSize: fonte.tamanho.md, marginBottom: 2, lineHeight: 20 },
+  b: { fontWeight: fonte.peso.negrito, color: cores.texto },
 });

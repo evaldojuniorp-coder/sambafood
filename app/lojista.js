@@ -12,7 +12,7 @@ import OcorrenciasLoja from '../components/OcorrenciasLoja';
 import { copiar, compartilhar } from '../lib/compartilhar';
 import { avisar, confirmar } from '../lib/avisar';
 import { registrarAvisosLoja, desligarAvisosLoja } from '../lib/notificacoes';
-import { tocarAlertaPedido, liberarSomWeb, somWebPronto, testarSomWeb } from '../lib/somPedido';
+import { tocarAlertaPedido, liberarSomWeb, somWebPronto, testarSomWeb, acompanharPendentes } from '../lib/somPedido';
 import { lerLeituras, marcarLida, contarNaoLidas } from '../lib/leituraChat';
 import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
 import ChatPedido from '../components/ChatPedido';
@@ -159,12 +159,16 @@ export default function LojistaScreen() {
   }, [pendentes.length]);
   useEffect(() => {
     const ids = pendentes.map((p) => p.id);
+    // Celular: lembretes com som agendados em 2, 4 e 6 min até o pedido ser aceite (tocam com o app em segundo plano)
+    if (Platform.OS !== 'web') acompanharPendentes(pendentes);
     if (vistos.current === null) { vistos.current = new Set(ids); return; } // primeira carga: sem som
     const novos = ids.filter((id) => !vistos.current.has(id));
     vistos.current = new Set(ids);
     // No celular o aviso do servidor já toca na chegada; na web, toca aqui
     if (novos.length && Platform.OS === 'web') tocarAlertaPedido(ids.length);
   }, [pedidos]);
+  // Ao sair da tela: cancela os lembretes agendados no celular
+  useEffect(() => () => { acompanharPendentes([]); }, []);
   useEffect(() => {
     if (!pendentes.length) return undefined;
     const t = setInterval(() => tocarAlertaPedido(pendentes.length), 45000); // lembra a cada 45 s
@@ -269,6 +273,12 @@ export default function LojistaScreen() {
     if (canalPedidosLoja.current) { supabase.removeChannel(canalPedidosLoja.current.canal); canalPedidosLoja.current = null; }
     if (canalLeituras.current) { supabase.removeChannel(canalLeituras.current); canalLeituras.current = null; }
   }, []);
+  // Reserva: se o tempo real cair (aba do navegador em segundo plano, rede ruim), confere a cada 30 s
+  useEffect(() => {
+    if (!loja?.id) return undefined;
+    const t = setInterval(() => { carregarPedidos(loja.id); carregarConversas(loja.id); }, 30000);
+    return () => clearInterval(t);
+  }, [loja?.id]);
   function escutarPedidos(lojaId, uid) {
     if (canalPedidosLoja.current) {
       if (canalPedidosLoja.current.lojaId === lojaId) return;

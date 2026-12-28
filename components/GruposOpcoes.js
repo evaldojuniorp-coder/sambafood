@@ -5,6 +5,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Switch, ActivityIndicator } from 'react-native';
 import { supabase } from '../lib/supabase';
+import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
 import { avisar, confirmar } from '../lib/avisar';
 import { mapaGrupos, MODELO_PIZZA, MODELOS_OPCOES, regraGrupo, saborDoAnuncio } from '../lib/opcoes';
 
@@ -362,24 +363,24 @@ export default function GruposOpcoes({ produto, lojaId, onMudou }) {
 }
 
 const s = StyleSheet.create({
-  box: { backgroundColor: '#FAFAFA', borderRadius: 10, padding: 12, marginTop: 10, borderWidth: 1, borderColor: '#EEE' },
-  grupo: { backgroundColor: '#FFF', borderRadius: 10, padding: 10, marginBottom: 10, borderWidth: 1, borderColor: '#E0E0E0' },
-  opcao: { borderTopWidth: 1, borderTopColor: '#EEE', paddingVertical: 8 },
+  box: { backgroundColor: cores.superficieAlt, borderRadius: raio.md, padding: espaco.md, marginTop: espaco.sm + 2, borderWidth: 1, borderColor: cores.borda },
+  grupo: { backgroundColor: cores.superficie, borderRadius: raio.md, padding: espaco.sm + 2, marginBottom: espaco.sm + 2, borderWidth: 1, borderColor: cores.borda },
+  opcao: { borderTopWidth: 1, borderTopColor: cores.borda, paddingVertical: espaco.sm },
   linha: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  titulo: { fontSize: 16, fontWeight: 'bold', color: '#222' },
-  txt: { color: '#555', fontSize: 14 },
-  dica: { color: '#888', fontSize: 12, marginVertical: 4 },
-  txtEscuro: { color: '#222', fontWeight: '600' },
-  txtBranco: { color: '#FFF', fontWeight: 'bold' },
-  input: { backgroundColor: '#F2F2F2', borderRadius: 8, padding: 10, marginBottom: 6, fontSize: 15 },
+  titulo: { fontSize: fonte.tamanho.base + 1, fontWeight: fonte.peso.negrito, color: cores.texto },
+  txt: { color: cores.textoMedio, fontSize: fonte.tamanho.md },
+  dica: { color: cores.textoSuave, fontSize: fonte.tamanho.sm, marginVertical: 4 },
+  txtEscuro: { color: cores.texto, fontWeight: fonte.peso.semi },
+  txtBranco: { color: cores.branco, fontWeight: fonte.peso.negrito },
+  input: { backgroundColor: cores.superficie, borderRadius: raio.sm, padding: espaco.sm + 2, marginBottom: 6, fontSize: fonte.tamanho.base, color: cores.texto, borderWidth: 1, borderColor: cores.borda },
   inputPeq: { width: 72, marginBottom: 0, padding: 8 },
   inputMini: { width: 52, marginBottom: 0, padding: 8, textAlign: 'center' },
-  btnModelo: { backgroundColor: '#FFF', borderWidth: 1, borderColor: '#DDD' },
-  linkAvancado: { color: '#6A1B9A', fontWeight: '600', fontSize: 13 },
-  avancado: { backgroundColor: '#F7F3FA', borderRadius: 8, padding: 8, marginBottom: 6, gap: 6 },
-  btn: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 8, alignItems: 'center', marginTop: 6 },
-  seta: { paddingHorizontal: 8, paddingVertical: 6, backgroundColor: '#EEE', borderRadius: 6 },
-  remover: { color: '#C62828', fontWeight: 'bold' },
-  chip: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: '#CCC', backgroundColor: '#FFF' },
-  chipAtivo: { backgroundColor: '#EA1D2C', borderColor: '#EA1D2C' },
+  btnModelo: { backgroundColor: cores.superficie, borderWidth: 1, borderColor: cores.borda },
+  linkAvancado: { color: cores.primaria, fontWeight: fonte.peso.semi, fontSize: fonte.tamanho.sm + 1 },
+  avancado: { backgroundColor: cores.superficieAlt, borderRadius: raio.sm, padding: 8, marginBottom: 6, gap: 6 },
+  btn: { paddingHorizontal: espaco.lg - 2, paddingVertical: espaco.sm + 2, borderRadius: raio.pill, alignItems: 'center', marginTop: 6 },
+  seta: { paddingHorizontal: 8, paddingVertical: 6, backgroundColor: cores.superficieAlt, borderRadius: raio.sm },
+  remover: { color: cores.erro, fontWeight: fonte.peso.negrito },
+  chip: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: raio.pill, borderWidth: 1, borderColor: cores.borda, backgroundColor: cores.superficie },
+  chipAtivo: { backgroundColor: cores.primaria, borderColor: cores.primaria },
 });

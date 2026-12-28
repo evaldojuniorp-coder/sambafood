@@ -5,6 +5,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Image } from 'react-native';
 import { supabase } from '../lib/supabase';
+import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
 import { avisar } from '../lib/avisar';
 import { copiar } from '../lib/compartilhar';
 
@@ -145,22 +146,22 @@ export default function AcertoLoja({ loja, configApp, acertos, onMudou }) {
 }
 
 const s = StyleSheet.create({
-  card: { backgroundColor: '#FFF', borderRadius: 12, padding: 16, marginBottom: 14, elevation: 2, borderLeftWidth: 4 },
-  titulo: { fontSize: 17, fontWeight: '700', color: '#1F1F1F', marginBottom: 10 },
+  card: { backgroundColor: cores.superficie, borderRadius: raio.lg, padding: espaco.lg - 2, marginBottom: espaco.md, borderWidth: 1, borderColor: cores.borda, ...sombras.suave, borderLeftWidth: 4 },
+  titulo: { fontSize: fonte.tamanho.lg - 1, fontWeight: fonte.peso.negrito, color: cores.texto, marginBottom: espaco.sm + 2 },
   linha: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 5, gap: 10 },
-  rotulo: { flex: 1, color: '#555', fontSize: 14 },
-  valor: { fontSize: 18, fontWeight: '700' },
-  valorPeq: { fontSize: 14, fontWeight: '600', color: '#333' },
-  barra: { height: 6, backgroundColor: '#EEE', borderRadius: 3, overflow: 'hidden', marginTop: 4 },
-  barraCheia: { height: 6, borderRadius: 3 },
-  explica: { color: '#777', fontSize: 13, marginTop: 10, lineHeight: 18 },
-  bloco: { marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#EEE' },
-  sub: { fontWeight: '700', color: '#1F1F1F', marginBottom: 4 },
-  alerta: { borderRadius: 8, padding: 10, marginBottom: 10 },
-  alertaTxt: { fontSize: 14, fontWeight: '600', lineHeight: 19 },
+  rotulo: { flex: 1, color: cores.textoMedio, fontSize: fonte.tamanho.md },
+  valor: { fontSize: fonte.tamanho.lg + 1, fontWeight: fonte.peso.extra },
+  valorPeq: { fontSize: fonte.tamanho.md, fontWeight: fonte.peso.semi, color: cores.texto },
+  barra: { height: 6, backgroundColor: cores.superficieAlt, borderRadius: raio.pill, overflow: 'hidden', marginTop: 4 },
+  barraCheia: { height: 6, borderRadius: raio.pill },
+  explica: { color: cores.textoSuave, fontSize: fonte.tamanho.sm + 1, marginTop: espaco.sm + 2, lineHeight: 18 },
+  bloco: { marginTop: espaco.md, paddingTop: espaco.sm + 2, borderTopWidth: 1, borderTopColor: cores.borda },
+  sub: { fontWeight: fonte.peso.negrito, color: cores.texto, marginBottom: 4 },
+  alerta: { borderRadius: raio.md, padding: espaco.md, marginBottom: espaco.sm + 2 },
+  alertaTxt: { fontSize: fonte.tamanho.md, fontWeight: fonte.peso.semi, lineHeight: 19 },
   qr: { width: 180, height: 180, alignSelf: 'center', marginVertical: 8 },
-  btn: { backgroundColor: '#EA1D2C', padding: 14, borderRadius: 10, alignItems: 'center', marginTop: 8 },
-  btnTxt: { color: '#FFF', fontWeight: '700' },
-  btnSec: { borderWidth: 1, borderColor: '#EA1D2C', padding: 12, borderRadius: 10, alignItems: 'center', marginTop: 4 },
-  btnSecTxt: { color: '#EA1D2C', fontWeight: '700' },
+  btn: { backgroundColor: cores.primaria, paddingVertical: espaco.md + 2, borderRadius: raio.pill, alignItems: 'center', marginTop: espaco.sm, ...sombras.suave },
+  btnTxt: { color: cores.branco, fontWeight: fonte.peso.negrito },
+  btnSec: { borderWidth: 1.5, borderColor: cores.primaria, paddingVertical: espaco.md, borderRadius: raio.pill, alignItems: 'center', marginTop: espaco.xs, backgroundColor: cores.superficie },
+  btnSecTxt: { color: cores.primaria, fontWeight: fonte.peso.negrito },
 });
