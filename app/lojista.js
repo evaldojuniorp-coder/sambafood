@@ -801,6 +801,9 @@ export default function LojistaScreen() {
               {Number(p.abatimento_divida) > 0 && p.metodo_pagamento !== 'entrega' && (
                 <Text style={s.txt}>Abatido neste pedido (comissão pendente de entregas): R$ {Number(p.abatimento_divida).toFixed(2)}. Entra R$ {(Number(p.repasse_lojista) - Number(p.abatimento_divida)).toFixed(2)} no Mercado Pago, menos a taxa dele.</Text>
               )}
+              {Number(p.compensado_credito) > 0 && p.metodo_pagamento !== 'entrega' && (
+                <Text style={s.txt}>Comissão abatida do seu crédito com o SambaFood: R$ {Number(p.compensado_credito).toFixed(2)}. O Mercado Pago retém menos e esse valor cai na sua conta; o crédito diminui quando o pedido for entregue.</Text>
+              )}
               {p.nota ? <Text style={s.txt}>Nota do cliente: {''.repeat(p.nota)}{p.comentario_nota ? ` — "${p.comentario_nota}"` : ''}</Text> : null}
               <View style={s.boxItens}>
                 {p.pedido_itens?.map((i) => (

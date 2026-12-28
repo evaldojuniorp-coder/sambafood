@@ -35,6 +35,8 @@ function intervalo(id) {
 }
 
 const pagoOnline = (p) => p.metodo_pagamento !== 'entrega';
+// Saldo com o SambaFood: positivo = o SambaFood te deve (crédito); negativo = você deve ao SambaFood
+const textoSaldo = (v) => (Number(v) > 0.004 ? `R$ ${fmt(v)} de crédito` : Number(v) < -0.004 ? `você deve R$ ${fmt(-v)}` : 'R$ 0,00 (zerado)');
 
 export default function ExtratoLoja({ loja }) {
   const [periodo, setPeriodo] = useState('hoje');
@@ -48,15 +50,28 @@ export default function ExtratoLoja({ loja }) {
   async function carregar() {
     setCarregando(true);
     const { ini, fim } = intervalo(periodo);
-    const { data } = await supabase
+    const base = 'id, criado_em, status, metodo_pagamento, pago_online, tipo_entrega, total_cliente, valor_entrega, repasse_lojista, abatimento_divida, comissao_app, taxa_conveniencia, desconto_cupom, cupom_codigo, cupom_pago_por, perfis(nome), pedido_itens(id, nome_produto, quantidade, preco_unitario)';
+    const consulta = (campos) => supabase
       .from('pedidos')
-      .select('id, criado_em, status, metodo_pagamento, tipo_entrega, total_cliente, repasse_lojista, abatimento_divida, comissao_app, taxa_conveniencia, desconto_cupom, cupom_codigo, cupom_pago_por, perfis(nome), pedido_itens(id, nome_produto, quantidade, preco_unitario)')
+      .select(campos)
       .eq('loja_id', loja.id)
       .eq('status', 'entregue')
       .gte('criado_em', ini.toISOString())
       .lt('criado_em', fim.toISOString())
       .order('criado_em', { ascending: false });
-    setPedidos(data || []);
+    // v36: compensado_credito e taxa_retida_mp. Sem o SQL v36 aplicado, cai na consulta antiga.
+    let { data, error } = await consulta(base + ', compensado_credito, taxa_retida_mp');
+    if (error) ({ data } = await consulta(base));
+    const lista = data || [];
+    // Saldo com o SambaFood logo depois de cada pedido (histórico do saldo, v36)
+    const ids = lista.map((p) => p.id);
+    let saldos = {};
+    if (ids.length) {
+      const { data: movs } = await supabase.from('movimentos_carteira').select('pedido_id, saldo_depois, criado_em')
+        .in('pedido_id', ids.slice(0, 300)).order('criado_em', { ascending: true });
+      (movs || []).forEach((m) => { saldos[m.pedido_id] = Number(m.saldo_depois); });
+    }
+    setPedidos(lista.map((p) => (saldos[p.id] != null ? { ...p, saldo_depois: saldos[p.id] } : p)));
     setCarregando(false);
   }
 
@@ -68,6 +83,9 @@ export default function ExtratoLoja({ loja }) {
   const online = pedidos.filter(pagoOnline).reduce((s, p) => s + Number(p.total_cliente || 0), 0);
   const naEntrega = bruto - online;
   const ticket = qtd ? bruto / qtd : 0;
+  const abatidoCredito = pedidos.reduce((t, p) => t + Number(p.compensado_credito || 0), 0);
+  const retidoMp = pedidos.filter(pagoOnline).reduce((t, p) => t + Number(p.taxa_retida_mp || 0), 0);
+  const saldoAgora = Number(loja?.saldo_carteira || 0);
 
   const porProduto = {};
   pedidos.forEach((p) => (p.pedido_itens || []).forEach((i) => {
@@ -81,7 +99,7 @@ export default function ExtratoLoja({ loja }) {
   async function baixarPdf() {
     setGerandoPdf(true);
     const { ini, fim } = intervalo(periodo);
-    await baixarPdfExtrato({ loja, nomePeriodo: PERIODOS.find((x) => x.id === periodo)?.nome, ini, fim, pedidos });
+    await baixarPdfExtrato({ loja, nomePeriodo: PERIODOS.find((x) => x.id === periodo)?.nome, ini, fim, pedidos, saldoAgora });
     setGerandoPdf(false);
   }
 
@@ -89,7 +107,9 @@ export default function ExtratoLoja({ loja }) {
     const nomePeriodo = PERIODOS.find((x) => x.id === periodo)?.nome;
     let txt = `Extrato ${loja.nome} - ${nomePeriodo}\n\n`;
     txt += `Pedidos entregues: ${qtd}\nFaturamento: R$ ${fmt(bruto)}\nSeu ganho líquido: R$ ${fmt(liquido)}\n`;
-    txt += `Pago online: R$ ${fmt(online)}\nPago na entrega/retirada: R$ ${fmt(naEntrega)}\nTicket médio: R$ ${fmt(ticket)}\n\n`;
+    txt += `Pago online: R$ ${fmt(online)}\nPago na entrega/retirada: R$ ${fmt(naEntrega)}\nTicket médio: R$ ${fmt(ticket)}\n`;
+    if (abatidoCredito > 0) txt += `Comissão abatida do seu crédito: R$ ${fmt(abatidoCredito)}\n`;
+    txt += `Saldo com o SambaFood agora: ${textoSaldo(saldoAgora)}\n\n`;
     txt += 'Mais vendidos:\n';
     ranking.forEach(([nome, v]) => { txt += `${v.qtd}x ${nome} - R$ ${fmt(v.valor)}\n`; });
     txt += '\nPedidos:\n';
@@ -119,6 +139,12 @@ export default function ExtratoLoja({ loja }) {
             <View style={st.linha}><Text style={st.txt}>Pago online</Text><Text style={st.valor}>R$ {fmt(online)}</Text></View>
             <View style={st.linha}><Text style={st.txt}>Pago na entrega/retirada</Text><Text style={st.valor}>R$ {fmt(naEntrega)}</Text></View>
             <View style={st.linha}><Text style={st.txt}>Ticket médio</Text><Text style={st.valor}>R$ {fmt(ticket)}</Text></View>
+            {abatidoCredito > 0 && <View style={st.linha}><Text style={st.txt}>Comissão abatida do seu crédito</Text><Text style={st.valor}>R$ {fmt(abatidoCredito)}</Text></View>}
+            {retidoMp > 0 && <View style={st.linha}><Text style={st.txt}>Retido pelo Mercado Pago (parte do SambaFood)</Text><Text style={st.valor}>R$ {fmt(retidoMp)}</Text></View>}
+            <View style={st.linha}>
+              <Text style={st.txt}>Seu saldo com o SambaFood agora</Text>
+              <Text style={[st.valor, saldoAgora > 0 ? st.verde : saldoAgora < 0 ? st.vermelho : null]}>{textoSaldo(saldoAgora)}</Text>
+            </View>
             <TouchableOpacity style={[st.btn, { backgroundColor: cores.primaria }]} onPress={baixarPdf} disabled={gerandoPdf}>
               <Text style={st.btnTxt}>{gerandoPdf ? 'Gerando PDF...' : 'Baixar PDF'}</Text>
             </TouchableOpacity>
@@ -154,8 +180,17 @@ export default function ExtratoLoja({ loja }) {
                   {(p.pedido_itens || []).map((i) => (
                     <Text key={i.id} style={st.txt}>{i.quantidade}x {i.nome_produto} (R$ {fmt(i.preco_unitario)})</Text>
                   ))}
-                  <Text style={[st.txt, st.verde, { marginTop: 4 }]}>Seu ganho: R$ {fmt(p.repasse_lojista)}</Text>
-                  {Number(p.abatimento_divida) > 0 && <Text style={st.txt}>Abatido da comissão pendente de entregas: R$ {fmt(p.abatimento_divida)}</Text>}
+                  <View style={[st.linha, { marginTop: 6 }]}><Text style={st.txt}>Total do pedido</Text><Text style={st.valor}>R$ {fmt(p.total_cliente)}</Text></View>
+                  <View style={st.linha}><Text style={st.txt}>Comissão do SambaFood</Text><Text style={st.valor}>R$ {fmt(p.comissao_app)}</Text></View>
+                  {pagoOnline(p) && Number(p.taxa_conveniencia) > 0 && <View style={st.linha}><Text style={st.txt}>Taxa de serviço do cartão (paga pelo cliente)</Text><Text style={st.valor}>R$ {fmt(p.taxa_conveniencia)}</Text></View>}
+                  {Number(p.abatimento_divida) > 0 && <View style={st.linha}><Text style={st.txt}>Abatido da sua dívida</Text><Text style={st.valor}>R$ {fmt(p.abatimento_divida)}</Text></View>}
+                  {pagoOnline(p) && Number(p.compensado_credito) > 0 && <View style={st.linha}><Text style={[st.txt, st.verde]}>Abatido do seu crédito</Text><Text style={[st.valor, st.verde]}>R$ {fmt(p.compensado_credito)}</Text></View>}
+                  {pagoOnline(p) && p.taxa_retida_mp != null && <View style={st.linha}><Text style={st.txt}>Retido pelo Mercado Pago</Text><Text style={st.valor}>R$ {fmt(p.taxa_retida_mp)}</Text></View>}
+                  <View style={st.linha}><Text style={[st.txt, st.verde]}>Seu ganho</Text><Text style={[st.valor, st.verde]}>R$ {fmt(p.repasse_lojista)}</Text></View>
+                  {p.saldo_depois != null && <View style={st.linha}><Text style={st.txt}>Saldo com o SambaFood depois</Text><Text style={st.valor}>{textoSaldo(p.saldo_depois)}</Text></View>}
+                  {pagoOnline(p) && Number(p.compensado_credito) > 0 && (
+                    <Text style={[st.txt, { marginTop: 4 }]}>A comissão deste pedido saiu do crédito que o SambaFood te devia. Por isso o Mercado Pago reteve só R$ {fmt(p.taxa_retida_mp)} e o resto caiu na sua conta.</Text>
+                  )}
                 </View>
               )}
             </TouchableOpacity>
@@ -179,6 +214,7 @@ const st = StyleSheet.create({
   txt: { fontSize: fonte.tamanho.md, color: cores.textoMedio },
   valor: { fontSize: fonte.tamanho.md, fontWeight: fonte.peso.negrito, color: cores.texto },
   verde: { color: cores.sucesso },
+  vermelho: { color: cores.erro },
   itens: { marginTop: espaco.sm, paddingTop: espaco.sm, borderTopWidth: 1, borderTopColor: cores.borda },
   btn: { marginTop: espaco.md, backgroundColor: cores.info, paddingVertical: espaco.md + 1, borderRadius: raio.pill, alignItems: 'center' },
   btnTxt: { color: cores.branco, fontWeight: fonte.peso.negrito },

@@ -46,6 +46,8 @@ export default function ComoFuncionaCobranca({ abertoInicial = false }) {
           <Text style={st.item}>• O dinheiro cai direto na sua conta Mercado Pago, já sem a comissão do SambaFood.</Text>
           {conv > 0 && <Text style={st.item}>• No cartão, o cliente paga R$ {conv.toFixed(2).replace('.', ',')} de taxa de serviço, que fica com o SambaFood.</Text>}
           <Text style={st.item}>• O Mercado Pago cobra a taxa dele direto de você (é dele, não do SambaFood).</Text>
+          <Text style={st.item}>• Se o SambaFood estiver te devendo (seu saldo com o SambaFood está positivo, por exemplo por cupons do SambaFood), a comissão das vendas pelo app sai desse crédito: o Mercado Pago retém menos, ou nada, e o dinheiro cai na sua conta. Isso continua até o crédito zerar.</Text>
+          <Text style={st.item}>• No Extrato aparece em cada pedido como <Text style={st.b}>"Abatido do seu crédito"</Text>, junto com o que foi <Text style={st.b}>"Retido pelo Mercado Pago"</Text> e o seu saldo depois do pedido.</Text>
 
           <Text style={st.sub}>Pedido pago na entrega e mensalidade</Text>
           <Text style={st.item}>• A comissão desses pedidos e a mensalidade do Parceiro (lançada no dia 1) entram no seu saldo com o SambaFood.</Text>
@@ -54,6 +56,7 @@ export default function ComoFuncionaCobranca({ abertoInicial = false }) {
           <Text style={st.sub}>Exemplo (plano Bairro, 3%)</Text>
           <Text style={st.item}>• Pedido pago na entrega com R$ 50,00 em produtos + R$ 5,00 de entrega: o cliente paga R$ 55,00 direto a você. A comissão é 3% de R$ 50,00 = <Text style={st.b}>R$ 1,50</Text> (a entrega não entra). Esse valor fica no seu saldo com o SambaFood.</Text>
           <Text style={st.item}>• Na sua próxima venda pelo app em que você receberia R$ 40,00, o limite seria R$ {(40 * abat / 100).toFixed(2).replace('.', ',')} ({pct(abat)}%), mas você só deve R$ 1,50. Então sai só R$ 1,50 e o saldo zera.</Text>
+          <Text style={st.item}>• Se o SambaFood te deve R$ 10,00 e você vende R$ 50,00 pelo app no plano Bairro, a comissão de R$ 1,50 sai do crédito: o Mercado Pago não retém nada para o SambaFood e seu crédito fica em R$ 8,50.</Text>
           {parceiro && (
             <Text style={st.item}>• No {parceiro.nome} ({pct(parceiro.comissao)}%), a comissão do mesmo pedido seria R$ {(50 * Number(parceiro.comissao) / 100).toFixed(2).replace('.', ',')}, e a mensalidade de R$ {Number(parceiro.preco).toFixed(2).replace('.', ',')} entra no saldo no dia 1 e é abatida do mesmo jeito.</Text>
           )}
