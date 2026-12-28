@@ -32,6 +32,10 @@ export default function PlanoLoja({ loja, escolhido, onEscolher, onAtualizar }) 
   const hoje = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 7); // AAAA-MM em Brasília
   const trocouEsteMes = !!loja?.plano_trocado_em && String(loja.plano_trocado_em).slice(0, 7) === hoje;
   const selecionado = loja ? (proximo || atual)?.id : escolhido || 'bairro';
+  const temTroca = !!(loja && proximo && proximo.id !== loja.plano_id);
+  const [ano, mes] = hoje.split('-').map(Number);
+  const dia1 = '01/' + String(mes === 12 ? 1 : mes + 1).padStart(2, '0');
+  const ultimoDia = String(new Date(Date.UTC(ano, mes, 0)).getUTCDate()).padStart(2, '0') + '/' + String(mes).padStart(2, '0');
 
   async function escolher(p) {
     if (!loja) return onEscolher && onEscolher(p.id);
@@ -50,7 +54,7 @@ export default function PlanoLoja({ loja, escolhido, onEscolher, onAtualizar }) 
     const { error } = await supabase.rpc('escolher_plano', { p_plano: p.id });
     setSalvando(false);
     if (error) return avisar('Não foi possível mudar', error.message);
-    avisar('Pronto!', voltar ? `Você continua no ${p.nome}.` : `Seu plano muda para ${p.nome} no dia 1.`);
+    avisar('Pronto!', voltar ? `Você continua no ${p.nome}.` : `Até o fim do mês você segue no ${atual ? atual.nome : 'plano atual'}. A partir do dia 1, seu plano será o ${p.nome}.`);
     onAtualizar && onAtualizar();
   }
 
@@ -65,7 +69,15 @@ export default function PlanoLoja({ loja, escolhido, onEscolher, onAtualizar }) 
         const marcado = p.id === selecionado;
         return (
           <TouchableOpacity key={p.id} style={[st.opcao, marcado && st.opcaoMarcada]} onPress={() => escolher(p)} disabled={salvando}>
-            <Text style={[st.opNome, marcado && { color: cores.primaria }]}>{marcado ? '● ' : '○ '}{p.nome}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+              <Text style={[st.opNome, marcado && { color: cores.primaria }]}>{marcado ? '● ' : '○ '}{p.nome}</Text>
+              {loja && p.id === loja.plano_id ? (
+                <Text style={[st.selo, { backgroundColor: '#E8F5E9', color: '#2E7D32' }]}>{temTroca ? 'Atual, até ' + ultimoDia : 'Plano atual'}</Text>
+              ) : null}
+              {temTroca && p.id === proximo.id ? (
+                <Text style={[st.selo, { backgroundColor: '#FFF3E0', color: '#E65100' }]}>{'A partir de ' + dia1}</Text>
+              ) : null}
+            </View>
             <Text style={st.txt}>{textoPlano(p)}</Text>
           </TouchableOpacity>
         );
@@ -87,5 +99,6 @@ const st = StyleSheet.create({
   txt: { color: cores.textoMedio, fontSize: fonte.tamanho.md, lineHeight: 20 },
   opcao: { borderWidth: 1.5, borderColor: cores.borda, borderRadius: raio.md, padding: espaco.md, marginTop: espaco.sm, backgroundColor: cores.superficie },
   opcaoMarcada: { borderColor: cores.primaria, backgroundColor: cores.primariaClara },
+  selo: { fontSize: 12, fontWeight: '700', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, overflow: 'hidden', marginBottom: 2 },
   opNome: { fontSize: fonte.tamanho.base + 1, fontWeight: fonte.peso.negrito, color: cores.texto, marginBottom: 2 },
 });
