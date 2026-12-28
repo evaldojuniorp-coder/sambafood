@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { registrarDispositivo } from '../lib/dispositivo';
 import { supabase } from '../lib/supabase';
 import { avisar } from '../lib/avisar';
 import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
@@ -114,6 +115,7 @@ export default function LoginScreen() {
     // 2. Garante nome e telefone no perfil (se já houver sessão)
     if (data.session && data.user) {
       await supabase.from('perfis').upsert({ id: data.user.id, nome: nome.trim(), telefone: telefone.trim(), tipo: tipoConta }, { onConflict: 'id' });
+      registrarDispositivo(); // antifraude do Indique um vizinho
     }
     setCarregando(false);
 

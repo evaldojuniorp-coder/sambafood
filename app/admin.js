@@ -10,6 +10,7 @@ import { COLUNAS_LOJA, mensalidadeEmDia, DIAS_TOLERANCIA } from '../lib/lojas';
 import { avisar, confirmar } from '../lib/avisar';
 import OcorrenciasAdmin from '../components/OcorrenciasAdmin';
 import NotasAdmin from '../components/NotasAdmin';
+import IndicacoesSuspeitasAdmin from '../components/IndicacoesSuspeitasAdmin';
 import { Ionicons } from '@expo/vector-icons';
 import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
 
@@ -82,6 +83,8 @@ export default function AdminScreen() {
   const [indicacaoValor, setIndicacaoValor] = useState(5);
   const [indicacaoMinimo, setIndicacaoMinimo] = useState(20);
   const [indicacaoMax, setIndicacaoMax] = useState(20);
+  const [indicacaoMinPago, setIndicacaoMinPago] = useState('25');
+  const [indicacaoValidade, setIndicacaoValidade] = useState('30');
   const [indicacoes, setIndicacoes] = useState({ total: 0, recompensados: 0 });
   const [repasses, setRepasses] = useState([]);
 
@@ -96,16 +99,18 @@ export default function AdminScreen() {
     setCarregando(true);
     const { data: listaLojas } = await supabase.from('lojas').select(COLUNAS_LOJA).order('nome');
     const { data: saldos } = await supabase.rpc('saldos_lojas');
-    const { data: cfg } = await supabase.from('config_app').select('exigir_mp, cobrar_mensalidade, indicacao_ativa, indicacao_valor, indicacao_pedido_minimo, indicacao_max_por_pessoa, repassar_taxa_mp, taxa_mp_pix_percent, taxa_mp_cartao_percent').eq('id', 1).single();
+    const { data: cfg } = await supabase.from('config_app').select('exigir_mp, cobrar_mensalidade, indicacao_ativa, indicacao_valor, indicacao_pedido_minimo, indicacao_max_por_pessoa, indicacao_valor_minimo_pago, indicacao_cupom_validade_dias, repassar_taxa_mp, taxa_mp_pix_percent, taxa_mp_cartao_percent').eq('id', 1).single();
     setExigirMp(!!cfg?.exigir_mp);
     setCobrarMensalidade(!!cfg?.cobrar_mensalidade);
     setIndicacaoAtiva(!!cfg?.indicacao_ativa);
     setIndicacaoValor(Number(cfg?.indicacao_valor ?? 5));
     setIndicacaoMinimo(Number(cfg?.indicacao_pedido_minimo ?? 20));
     setIndicacaoMax(Number(cfg?.indicacao_max_por_pessoa ?? 20));
+    setIndicacaoMinPago(String(Number(cfg?.indicacao_valor_minimo_pago ?? 25)).replace('.', ','));
+    setIndicacaoValidade(String(cfg?.indicacao_cupom_validade_dias ?? 30));
 
     const { count: totalIndicacoes } = await supabase.from('indicacoes').select('*', { count: 'exact', head: true });
-    const { count: totalRecompensados } = await supabase.from('indicacoes').select('*', { count: 'exact', head: true }).not('recompensado_em', 'is', null);
+    const { count: totalRecompensados } = await supabase.from('indicacoes').select('*', { count: 'exact', head: true }).eq('status', 'recompensada');
     setIndicacoes({ total: totalIndicacoes || 0, recompensados: totalRecompensados || 0 });
     const saldoPorLoja = Object.fromEntries((saldos || []).map((x) => [x.id, x.saldo_carteira]));
     if (listaLojas) setLojas(listaLojas.map((l) => ({ ...l, saldo_carteira: saldoPorLoja[l.id] ?? 0 })));
@@ -231,12 +236,22 @@ export default function AdminScreen() {
 
   async function trocarIndicacao(valor) {
     const texto = valor
-      ? `Cada vizinho indicado ganha R$ ${indicacaoValor.toFixed(2)} de cupom no primeiro pedido (mínimo R$ ${indicacaoMinimo.toFixed(2)}). Quando o pedido for entregue, quem indicou ganha outro cupom de R$ ${indicacaoValor.toFixed(2)}. Quem paga é o SambaFood.`
+      ? `Cada vizinho indicado ganha R$ ${indicacaoValor.toFixed(2)} de cupom no primeiro pedido (mínimo R$ ${indicacaoMinimo.toFixed(2)}). Quem indicou ganha outro cupom de R$ ${indicacaoValor.toFixed(2)} quando o primeiro pedido do vizinho for entregue e pago pelo app (Pix ou cartão), a partir de R$ ${indicacaoMinPago}. Quem paga é o SambaFood.`
       : 'Ninguém mais consegue usar um código de indicação. Os cupons já gerados continuam valendo até serem usados.';
     if (!(await confirmar(valor ? 'Ligar o Indique um vizinho?' : 'Pausar o Indique um vizinho?', texto, valor ? 'Ligar' : 'Pausar'))) return;
     const { error } = await supabase.from('config_app').update({ indicacao_ativa: valor }).eq('id', 1);
     if (error) return avisar('Erro', 'Não foi possível mudar. Tente de novo.');
     setIndicacaoAtiva(valor);
+  }
+
+  async function salvarRegrasIndicacao() {
+    const minimoPago = Number(String(indicacaoMinPago).replace(',', '.'));
+    const dias = parseInt(indicacaoValidade, 10);
+    if (!(minimoPago >= 0)) return avisar('Valor mínimo', 'Digite um valor válido, por exemplo 25.');
+    if (!(dias >= 1 && dias <= 365)) return avisar('Validade', 'Digite de 1 a 365 dias.');
+    const { error } = await supabase.from('config_app').update({ indicacao_valor_minimo_pago: minimoPago, indicacao_cupom_validade_dias: dias }).eq('id', 1);
+    if (error) return avisar('Erro', 'Não foi possível salvar. Tente de novo.');
+    avisar('Salvo', 'Regras da indicação atualizadas.');
   }
 
   async function trocarEntrega(loja) {
@@ -352,6 +367,8 @@ export default function AdminScreen() {
 
             <OcorrenciasAdmin />
 
+            <IndicacoesSuspeitasAdmin />
+
             <Text style={s.secao}>Configurações do app</Text>
             <Interruptor icone="card-outline" titulo="Só mostrar lojas com Mercado Pago" valor={exigirMp} onMudar={trocarExigirMp}>
               <Text style={s.txt}>{exigirMp ? 'Ligado: loja sem Mercado Pago não aparece para os clientes.' : 'Desligado: bom para testes. Ligue quando começar o piloto.'}</Text>
@@ -359,12 +376,21 @@ export default function AdminScreen() {
             <Interruptor icone="people-outline" titulo="Indique um vizinho" valor={indicacaoAtiva} onMudar={trocarIndicacao}>
               <Text style={s.txt}>
                 {indicacaoAtiva
-                  ? `Ligado: o vizinho ganha R$ ${fmt(indicacaoValor)} no primeiro pedido (mínimo R$ ${fmt(indicacaoMinimo)}); quem indicou ganha R$ ${fmt(indicacaoValor)} quando o pedido é entregue. Quem paga é o SambaFood.`
+                  ? `Ligado: o vizinho ganha R$ ${fmt(indicacaoValor)} no primeiro pedido (mínimo R$ ${fmt(indicacaoMinimo)}); quem indicou ganha um cupom de R$ ${fmt(indicacaoValor)} quando o primeiro pedido do vizinho é entregue e pago pelo app. Quem paga é o SambaFood.`
                   : 'Desligado: ninguém consegue usar um código novo. Os cupons já gerados continuam valendo.'}
               </Text>
               <Text style={[s.txt, { marginTop: 6 }]}>
                 {indicacoes.total} indicado(s) • {indicacoes.recompensados} já renderam o cupom • limite de {indicacaoMax} por pessoa
               </Text>
+              <Text style={[s.txt, { marginTop: 10, fontWeight: '700' }]}>Regras contra fraude</Text>
+              <Text style={s.txt}>Quem indicou só ganha se o primeiro pedido entregue do vizinho foi pago pelo app (Pix ou cartão), em outro aparelho e outro cartão. Mesmo endereço vai para análise abaixo.</Text>
+              <Text style={[s.txt, { marginTop: 8 }]}>Valor mínimo pago no primeiro pedido (R$)</Text>
+              <TextInput style={s.input} keyboardType="decimal-pad" value={indicacaoMinPago} onChangeText={setIndicacaoMinPago} />
+              <Text style={[s.txt, { marginTop: 8 }]}>Validade dos cupons da indicação (dias)</Text>
+              <TextInput style={s.input} keyboardType="number-pad" value={indicacaoValidade} onChangeText={setIndicacaoValidade} />
+              <TouchableOpacity style={[s.btnPrincipal, { marginTop: 4 }]} onPress={salvarRegrasIndicacao}>
+                <Text style={s.txtBranco}>Salvar regras</Text>
+              </TouchableOpacity>
             </Interruptor>
           </>
         )}

@@ -21,6 +21,7 @@ import EscolherNoMapa, { enderecoDoPonto } from '../components/EscolherNoMapa';
 import { EMAIL_SUPORTE } from '../lib/contato';
 import { CHAVE_LOJA_PENDENTE } from '../lib/links';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { obterDispositivoId, registrarDispositivo } from '../lib/dispositivo';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLUNAS_LOJA, definirCobranca, lojaVisivel, textoAdicionais, setorProduto, categoriaLoja, categoriasDaLoja, iconeCategoria, fazEntrega, soRetirada, FORMAS_ENTREGA, formasDaLoja, textoPagEntrega } from '../lib/lojas';
 import { mapaGrupos, calcularOpcoes, precoAPartirDe, temOpcoes, tamanhoEscolhido, maxDoGrupo, precoOpcao, fracao, saborDoAnuncio } from '../lib/opcoes';
@@ -272,6 +273,7 @@ export default function ClienteScreen() {
     await carregarCupons();
     escutarCupons();
     carregarIndicacao();
+    registrarDispositivo();
     await carregarMeusPedidos(user.id);
     await carregarFavoritos();
     await carregarPerfil(user.id);
@@ -366,18 +368,19 @@ export default function ClienteScreen() {
     const cod = codigoVizinho.trim().toUpperCase();
     if (!cod) return avisar('Digite o código', 'Escreva o código que o seu vizinho te passou.');
     setUsandoCodigo(true);
-    const { data, error } = await supabase.rpc('usar_codigo_indicacao', { p_codigo: cod });
+    const { data, error } = await supabase.rpc('usar_codigo_indicacao', { p_codigo: cod, p_dispositivo: await obterDispositivoId() });
     setUsandoCodigo(false);
     if (error) return avisar('Não deu certo', error.message);
     setCodigoVizinho('');
-    avisar('Cupom liberado!', `Use ${data.cupom} e ganhe R$ ${Number(data.valor).toFixed(2)} no seu primeiro pedido a partir de R$ ${Number(data.pedido_minimo).toFixed(2)}. Ele já aparece na página das lojas.`);
+    avisar('Cupom liberado!', `Use ${data.cupom} e ganhe R$ ${Number(data.valor).toFixed(2)} no seu primeiro pedido a partir de R$ ${Number(data.pedido_minimo).toFixed(2)}.${data.validade_dias ? ` Vale por ${data.validade_dias} dias.` : ''} Ele já aparece na página das lojas.`);
     carregarIndicacao();
     carregarCupons();
   }
 
   async function carregarCupons() {
     const { data } = await supabase.from('cupons').select('*, lojas(nome)').eq('ativo', true).order('criado_em', { ascending: false });
-    if (data) setCuponsAtivos(data.filter((c) => Number(c.limite_verba) - Number(c.verba_utilizada) >= Number(c.valor_desconto)));
+    if (data) setCuponsAtivos(data.filter((c) => Number(c.limite_verba) - Number(c.verba_utilizada) >= Number(c.valor_desconto)
+      && (!c.valido_ate || new Date(c.valido_ate) > new Date())));
   }
 
   // Aviso na hora quando o admin cria um cupom novo (com o app aberto)
@@ -717,6 +720,7 @@ export default function ClienteScreen() {
 
     if (!cupom) return avisar('Cupom não existe', `Não encontramos o cupom "${codigo}". Confira se digitou certo.`);
     if (!cupom.ativo) return avisar('Cupom encerrado', 'Esta promoção já terminou.');
+    if (cupom.valido_ate && new Date(cupom.valido_ate) <= new Date()) return avisar('Cupom vencido', 'A validade deste cupom já acabou.');
     if (cupom.loja_id && cupom.loja_id !== lojaSelecionada.id) {
       return avisar('Cupom de outra loja', 'Este cupom só vale na loja que o criou.');
     }
@@ -816,6 +820,7 @@ export default function ClienteScreen() {
       }
     }
 
+    registrarDispositivo(); // antifraude da indicação (não trava o pedido)
     // Garante que a conta tem perfil (evita o erro pedidos_cliente_id_fkey)
     await supabase.from('perfis').upsert({ id: userId }, { onConflict: 'id', ignoreDuplicates: true });
 
@@ -1433,12 +1438,13 @@ export default function ClienteScreen() {
             {indicacao?.ativa && (
               <View style={s.card}>
                 <Text style={s.titulo}>Indique um vizinho</Text>
-                <Text style={s.txt}>Seu vizinho ganha R$ {Number(indicacao.valor).toFixed(2)} no primeiro pedido. Quando o pedido dele for entregue, você ganha R$ {Number(indicacao.valor).toFixed(2)} também (pedidos a partir de R$ {Number(indicacao.pedido_minimo).toFixed(2)}).</Text>
+                <Text style={s.txt}>Seu vizinho ganha um cupom de R$ {Number(indicacao.valor).toFixed(2)} no primeiro pedido. Quando o primeiro pedido dele for entregue e pago pelo app (Pix ou cartão), a partir de R$ {Number(indicacao.valor_minimo_pago ?? 25).toFixed(2)}, você ganha um cupom de R$ {Number(indicacao.valor).toFixed(2)} também (para pedidos a partir de R$ {Number(indicacao.pedido_minimo).toFixed(2)}{indicacao.validade_dias ? `, válido por ${indicacao.validade_dias} dias` : ''}).</Text>
+                <Text style={[s.txt, { marginTop: 6 }]}>Não vale indicar a si mesmo: o pedido precisa ser feito em outro aparelho e com outro cartão.</Text>
                 <Text style={[s.tituloGrande, { textAlign: 'center', letterSpacing: 3, marginTop: 10 }]}>{indicacao.codigo}</Text>
                 <TouchableOpacity style={s.btnPrincipal} onPress={compartilharIndicacao}>
                   <Text style={s.txtBranco}>Compartilhar meu código</Text>
                 </TouchableOpacity>
-                {indicacao.indicados > 0 && <Text style={[s.txt, { textAlign: 'center' }]}>{indicacao.indicados} vizinho(s) indicado(s) • {indicacao.recompensados} já fizeram o primeiro pedido</Text>}
+                {indicacao.indicados > 0 && <Text style={[s.txt, { textAlign: 'center' }]}>{indicacao.indicados} vizinho(s) indicado(s) • {indicacao.recompensados} já renderam cupom{indicacao.em_analise > 0 ? ` • ${indicacao.em_analise} em análise` : ''}</Text>}
                 {indicacao.pode_usar_codigo && (
                   <>
                     <Text style={[s.txt, { marginTop: 14 }]}>Alguém te indicou? Digite o código antes do seu primeiro pedido:</Text>

@@ -155,6 +155,10 @@ Deno.serve(async (req) => {
 
       // Atualiza já (o webhook confirma de novo depois), conferindo o valor cobrado
       await admin.from('pedidos').update({ mp_pagamento_id: String(pg.id) }).eq('id', pedido.id);
+      // Antifraude da indicação (v34): guarda só um resumo (hash) de 6 primeiros + 4 últimos dígitos
+      if (pg?.card?.first_six_digits && pg?.card?.last_four_digits) {
+        await admin.rpc('registrar_cartao_pagamento', { p_pedido: pedido.id, p_seis: String(pg.card.first_six_digits), p_quatro: String(pg.card.last_four_digits) });
+      }
       if (pg.status === 'approved' && Math.abs(Number(pg.transaction_amount) - total) < 0.01) {
         await admin.from('pedidos').update({ status: 'pendente', pago_online: true }).eq('id', pedido.id).eq('status', 'aguardando_pagamento');
       }

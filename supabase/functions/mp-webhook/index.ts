@@ -44,6 +44,11 @@ Deno.serve(async (req) => {
     const pgto = await resp.json();
     if (String(pgto.external_reference) !== String(pedidoId)) return new Response('referência diferente', { status: 200 });
 
+    // Antifraude da indicação (v34): resumo do cartão (hash de 6 primeiros + 4 últimos dígitos), nunca o número
+    if (pgto.status === 'approved' && pgto?.card?.first_six_digits && pgto?.card?.last_four_digits) {
+      await supabase.rpc('registrar_cartao_pagamento', { p_pedido: pedidoId, p_seis: String(pgto.card.first_six_digits), p_quatro: String(pgto.card.last_four_digits) });
+    }
+
     const valorCerto = Math.abs(Number(pgto.transaction_amount) - Number(pedido.total_cliente)) < 0.01;
 
     if (pgto.status === 'approved' && pedido.status === 'aguardando_pagamento') {
