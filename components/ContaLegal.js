@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, Linking, StyleSheet, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
+import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
 import { avisar } from '../lib/avisar';
 import { SITE_SAMBAFOOD } from '../lib/links';
 
@@ -64,12 +65,12 @@ export default function ContaLegal({ lojista = false, antesDeSair }) {
 }
 
 const s = StyleSheet.create({
-  card: { backgroundColor: '#FFF', borderRadius: 12, padding: 16, marginBottom: 12, elevation: 2 },
-  titulo: { fontSize: 17, fontWeight: 'bold', color: '#222', marginBottom: 4 },
-  link: { color: '#1E88E5', fontWeight: 'bold', fontSize: 15, paddingVertical: 8 },
-  box: { backgroundColor: '#FFF3F3', borderRadius: 8, padding: 12, marginTop: 6 },
-  txt: { color: '#555', fontSize: 14 },
-  input: { backgroundColor: '#FFF', borderRadius: 8, padding: 12, marginTop: 10, fontSize: 15, borderWidth: 1, borderColor: '#DDD' },
-  btn: { backgroundColor: '#C62828', padding: 14, borderRadius: 10, alignItems: 'center', marginTop: 10 },
-  btnTxt: { color: '#FFF', fontWeight: 'bold' },
+  card: { backgroundColor: cores.superficie, borderRadius: raio.lg, padding: espaco.lg - 2, marginBottom: espaco.md, borderWidth: 1, borderColor: cores.borda, ...sombras.suave },
+  titulo: { fontSize: fonte.tamanho.lg - 1, fontWeight: fonte.peso.negrito, color: cores.texto, marginBottom: 4 },
+  link: { color: cores.info, fontWeight: fonte.peso.negrito, fontSize: fonte.tamanho.base, paddingVertical: espaco.sm },
+  box: { backgroundColor: cores.primariaClara, borderRadius: raio.md, padding: espaco.md, marginTop: espaco.sm - 2 },
+  txt: { color: cores.textoMedio, fontSize: fonte.tamanho.md, lineHeight: 20 },
+  input: { backgroundColor: cores.superficie, borderRadius: raio.md, paddingVertical: espaco.md, paddingHorizontal: espaco.md + 2, marginTop: espaco.sm + 2, fontSize: fonte.tamanho.base, color: cores.texto, borderWidth: 1, borderColor: cores.borda },
+  btn: { backgroundColor: cores.erro, paddingVertical: espaco.md + 2, borderRadius: raio.pill, alignItems: 'center', marginTop: espaco.sm + 2 },
+  btnTxt: { color: cores.branco, fontWeight: fonte.peso.negrito },
 });
