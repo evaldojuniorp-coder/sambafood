@@ -15,3 +15,5 @@ end $$;
 drop trigger if exists zzz_aceite_automatico on public.pedidos;
 create trigger zzz_aceite_automatico after insert or update of status on public.pedidos
   for each row execute function public._aceite_automatico();
+grant select (aceite_automatico), update (aceite_automatico) on public.lojas to authenticated;
+grant select (aceite_automatico) on public.lojas to anon;
