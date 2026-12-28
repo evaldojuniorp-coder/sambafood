@@ -893,7 +893,7 @@ export default function ClienteScreen() {
         await supabase.from('pedidos').update({ status: 'cancelado' }).eq('id', pedidoCriado.id);
         return avisar('Cartão indisponível', ini?.erro || 'Não foi possível abrir o pagamento com cartão. Tente Pix ou pagar na entrega.');
       }
-      setCartaoPedido({ id: pedidoCriado.id, chave: ini.public_key, valor: ini.valor, email: ini.email });
+      setCartaoPedido({ id: pedidoCriado.id, lojaId: lojaSelecionada.id, chave: ini.public_key, valor: ini.valor, email: ini.email, cartoes: ini.cartoes || [] });
       return;
     }
 
@@ -935,12 +935,12 @@ export default function ClienteScreen() {
     cc_rejected_call_for_authorize: 'O banco pediu autorização. Ligue para o seu banco e tente de novo.',
     cc_rejected_high_risk: 'Pagamento recusado por segurança. Tente outro cartão ou Pix.',
   };
-  async function fimCartao({ status, status_detail }) {
+  async function fimCartao({ status, status_detail, cartao_salvo }) {
     const pedidoId = cartaoPedido?.id;
     setCartaoPedido(null);
     if (status === 'approved' || status === 'in_process') {
       avisar(status === 'approved' ? 'Pagamento aprovado!' : 'Pagamento em análise',
-        status === 'approved' ? 'A loja já recebeu seu pedido. Acompanhe em "Meus Pedidos".' : 'O Mercado Pago está analisando. A loja recebe o pedido assim que aprovar.');
+        status === 'approved' ? `A loja já recebeu seu pedido. Acompanhe em "Meus Pedidos".${cartao_salvo ? ' Cartão salvo para as próximas compras nesta loja.' : ''}` : 'O Mercado Pago está analisando. A loja recebe o pedido assim que aprovar.');
       setCarrinho([]);
       setLojaSelecionada(null);
       setAba('pedidos');
@@ -1641,6 +1641,8 @@ export default function ClienteScreen() {
         {cartaoPedido && (
           <CartaoMercadoPago
             pedidoId={cartaoPedido.id}
+            lojaId={cartaoPedido.lojaId}
+            cartoes={cartaoPedido.cartoes}
             chavePublica={cartaoPedido.chave}
             valor={cartaoPedido.valor}
             email={cartaoPedido.email}

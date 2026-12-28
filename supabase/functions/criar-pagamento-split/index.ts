@@ -6,6 +6,10 @@
 //   { pedidoId }                              -> Pix: devolve o QR Code (copia e cola)
 //   { pedidoId, acao: 'iniciar_cartao' }      -> devolve chave pública da loja, valor e e-mail (para o formulário no app)
 //   { pedidoId, acao: 'pagar_cartao', cartao } -> cobra o cartão com o token gerado pelo formulário do Mercado Pago
+//        cartao.cartao_id -> cartão salvo (token feito com o id do cartão + CVV); cartao.salvar -> guarda o cartão novo
+//
+// Cartões salvos (v35): ficam no Mercado Pago (Customers & Cards), na conta da loja, porque o pagamento é
+// criado na conta dela. No banco fica só o id do cliente MP por (cliente, loja), em mp_clientes.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const URL_SB = Deno.env.get('SUPABASE_URL')!;
@@ -37,6 +41,49 @@ async function credenciaisLoja(lojaId: string) {
   const novo = { access_token: tk.access_token, refresh_token: tk.refresh_token ?? mp.refresh_token, public_key: tk.public_key ?? null };
   await admin.from('lojas_mp').update({ ...novo, atualizado_em: new Date().toISOString() }).eq('loja_id', lojaId);
   return novo;
+}
+
+// ---------- Cartões salvos (Customers & Cards do Mercado Pago) ----------
+const MP = 'https://api.mercadopago.com';
+
+// Acha (ou cria, se criar = true) o cliente MP deste usuário na conta da loja, pelo e-mail
+async function clienteMP(lojaId: string, userId: string, email: string | undefined, token: string, criar: boolean): Promise<string | null> {
+  const { data: salvo } = await admin.from('mp_clientes').select('mp_customer_id').eq('cliente_id', userId).eq('loja_id', lojaId).maybeSingle();
+  if (salvo?.mp_customer_id) return salvo.mp_customer_id;
+  if (!email) return null;
+  const auth = { Authorization: `Bearer ${token}` };
+  let id: string | null = null;
+  const rb = await fetch(`${MP}/v1/customers/search?email=${encodeURIComponent(email)}`, { headers: auth });
+  const busca = await rb.json().catch(() => ({}));
+  id = busca?.results?.[0]?.id ?? null;
+  if (!id && criar) {
+    const rc = await fetch(`${MP}/v1/customers`, {
+      method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ email }),
+    });
+    const c = await rc.json().catch(() => ({}));
+    id = c?.id ?? (Array.isArray(c?.cause) ? c.cause.find((x: any) => x?.customer_id)?.customer_id : null) ?? null;
+  }
+  if (id) await admin.from('mp_clientes').upsert({ cliente_id: userId, loja_id: lojaId, mp_customer_id: id }, { onConflict: 'cliente_id,loja_id' });
+  return id;
+}
+
+// Lista os cartões salvos (só bandeira, final e validade; nada sensível). Cartões vencidos ficam de fora.
+async function cartoesMP(token: string, customerId: string) {
+  const r = await fetch(`${MP}/v1/customers/${customerId}/cards`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!r.ok) return [];
+  const lista = await r.json().catch(() => []);
+  const agora = new Date();
+  return (Array.isArray(lista) ? lista : [])
+    .filter((c: any) => !c.expiration_year || new Date(Number(c.expiration_year), Number(c.expiration_month || 12), 1) > agora)
+    .map((c: any) => ({
+      id: String(c.id),
+      bandeira: c.payment_method?.name || c.payment_method?.id || 'Cartão',
+      final: c.last_four_digits,
+      validade: c.expiration_month && c.expiration_year ? `${String(c.expiration_month).padStart(2, '0')}/${String(c.expiration_year).slice(-2)}` : '',
+      payment_method_id: c.payment_method?.id,
+      issuer_id: c.issuer?.id ?? null,
+      cvv_tamanho: c.security_code?.length ?? 3,
+    }));
 }
 
 // Data no formato que o Mercado Pago aceita, no horário de Brasília (ex.: 2026-12-16T17:10:00.000-03:00)
@@ -125,12 +172,30 @@ Deno.serve(async (req) => {
     // ---------- CARTÃO: dados para o formulário no app ----------
     if (acao === 'iniciar_cartao') {
       if (!mp.public_key) return json({ erro: 'A loja precisa reconectar o Mercado Pago para aceitar cartão no app.' }, 400);
-      return json({ public_key: mp.public_key, valor: total, email: user.email });
+      let cartoes: any[] = [];
+      try {
+        const cid = await clienteMP(pedido.loja_id, user.id, user.email, mp.access_token, false);
+        if (cid) cartoes = await cartoesMP(mp.access_token, cid);
+      } catch (_) { /* sem cartões salvos: segue com o formulário */ }
+      return json({ public_key: mp.public_key, valor: total, email: user.email, cartoes });
     }
 
     // ---------- CARTÃO: cobra com o token ----------
     if (acao === 'pagar_cartao') {
-      if (!cartao?.token || !cartao?.payment_method_id) return json({ erro: 'Dados do cartão incompletos' }, 400);
+      if (!cartao?.token) return json({ erro: 'Dados do cartão incompletos' }, 400);
+      // Cartão salvo: confere que o cartão é deste cliente e usa a bandeira/emissor guardados no MP
+      let pagador: any = { email: cartao.payer?.email || user.email, identification: cartao.payer?.identification };
+      let metodoId = cartao.payment_method_id;
+      let emissor = cartao.issuer_id;
+      if (cartao.cartao_id) {
+        const cid = await clienteMP(pedido.loja_id, user.id, user.email, mp.access_token, false);
+        const meu = cid ? (await cartoesMP(mp.access_token, cid)).find((c) => c.id === String(cartao.cartao_id)) : null;
+        if (!cid || !meu) return json({ status: 'rejected', status_detail: 'Cartão salvo não encontrado. Use outro cartão.' });
+        pagador = { type: 'customer', id: cid };
+        metodoId = meu.payment_method_id;
+        emissor = meu.issuer_id;
+      }
+      if (!metodoId) return json({ erro: 'Dados do cartão incompletos' }, 400);
       const r = await fetch('https://api.mercadopago.com/v1/payments', {
         method: 'POST', headers: headers(`${pedido.id}-cartao-${cartao.token}`),
         body: JSON.stringify({
@@ -138,12 +203,9 @@ Deno.serve(async (req) => {
           token: cartao.token,
           description: descricao,
           installments: Number(cartao.installments || 1),
-          payment_method_id: cartao.payment_method_id,
-          issuer_id: cartao.issuer_id ? Number(cartao.issuer_id) : undefined,
-          payer: {
-            email: cartao.payer?.email || user.email,
-            identification: cartao.payer?.identification,
-          },
+          payment_method_id: metodoId,
+          issuer_id: emissor ? Number(emissor) : undefined,
+          payer: pagador,
           application_fee: taxaApp > 0 ? taxaApp : undefined,
           external_reference: pedido.id,
           notification_url: notificacao,
@@ -162,7 +224,23 @@ Deno.serve(async (req) => {
       if (pg.status === 'approved' && Math.abs(Number(pg.transaction_amount) - total) < 0.01) {
         await admin.from('pedidos').update({ status: 'pendente', pago_online: true }).eq('id', pedido.id).eq('status', 'aguardando_pagamento');
       }
-      return json({ status: pg.status, status_detail: pg.status_detail, id: pg.id });
+      // Guarda o cartão novo no Mercado Pago (se o cliente pediu e o pagamento foi aprovado). Nunca trava o pagamento.
+      let salvo = false;
+      if (pg.status === 'approved' && cartao.salvar && !cartao.cartao_id) {
+        try {
+          const cid = await clienteMP(pedido.loja_id, user.id, user.email, mp.access_token, true);
+          if (cid) {
+            const rs = await fetch(`${MP}/v1/customers/${cid}/cards`, {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${mp.access_token}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ token: cartao.token }),
+            });
+            salvo = rs.ok;
+            if (!rs.ok) console.log('salvar cartão MP:', rs.status, (await rs.text()).slice(0, 300));
+          }
+        } catch (e) { console.log('salvar cartão MP:', (e as Error).message); }
+      }
+      return json({ status: pg.status, status_detail: pg.status_detail, id: pg.id, cartao_salvo: salvo });
     }
 
     return json({ erro: 'Ação inválida' }, 400);
