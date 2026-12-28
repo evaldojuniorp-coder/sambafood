@@ -298,7 +298,8 @@ export default function ClienteScreen() {
     if (!/^[0-9a-fA-F-]{36}$/.test(String(lojaId || ''))) return null;
     const { data } = await supabase.from('lojas').select(COLUNAS_LOJA).eq('id', lojaId).maybeSingle();
     if (!data || !lojaVisivel(data, exigirMp.current)) return null;
-    return comAbertaAgora(data);
+    const [l] = await abertasDoBanco([comAbertaAgora(data)]);
+    return l;
   }
 
   async function abrirLojaDoLink(lojaId) {
@@ -410,8 +411,13 @@ export default function ClienteScreen() {
         .or(`nome.ilike.${termo},descricao.ilike.${termo},categoria.ilike.${termo}`).limit(40),
     ]);
     if (ultimaBusca.current !== t) return; // chegou resposta de uma busca antiga
-    let lojasRes = (ls || []).filter((l) => lojaVisivel(l, exigirMp.current)).map(comAbertaAgora); ordenarLojas(lojasRes);
-    const produtosRes = (ps || []).filter((p) => lojaVisivel(p.lojas, exigirMp.current)).map((p) => ({ ...p, lojas: comAbertaAgora(p.lojas) }))
+    let lojasRes = (ls || []).filter((l) => lojaVisivel(l, exigirMp.current)).map(comAbertaAgora);
+    let produtosBase = (ps || []).filter((p) => lojaVisivel(p.lojas, exigirMp.current)).map((p) => ({ ...p, lojas: comAbertaAgora(p.lojas) }));
+    const lojasProd = await abertasDoBanco(produtosBase.map((p) => p.lojas));
+    lojasRes = await abertasDoBanco(lojasRes);
+    if (ultimaBusca.current !== t) return;
+    ordenarLojas(lojasRes);
+    const produtosRes = produtosBase.map((p, i) => ({ ...p, lojas: lojasProd[i] }))
       .sort((a, b) => Number(b.lojas.aberta) - Number(a.lojas.aberta) || Number(a.preco) - Number(b.preco));
     setResultado({ lojas: lojasRes, produtos: produtosRes });
   }
@@ -450,9 +456,20 @@ export default function ClienteScreen() {
     return lista.sort((a, b) => Number(b.aberta) - Number(a.aberta) || sorteio(a.id) - sorteio(b.id));
   }
 
+  // Etiqueta ABERTA/FECHADA: o banco decide (horário, pausa, trava do acerto, dados fiscais).
+  // Se a consulta falhar, fica o cálculo local.
+  async function abertasDoBanco(lista) {
+    const ids = [...new Set((lista || []).map((l) => l && l.id).filter(Boolean))];
+    if (!ids.length) return lista;
+    const { data, error } = await supabase.rpc('lojas_abertas_agora', { p_ids: ids });
+    if (error || !Array.isArray(data)) return lista;
+    const abertas = new Set(data.map((r) => (typeof r === 'string' ? r : r.lojas_abertas_agora)));
+    return lista.map((l) => (l ? { ...l, aberta: !!l.aberta && abertas.has(l.id) } : l));
+  }
+
   async function carregarLojas() {
     const { data } = await supabase.from('lojas').select(COLUNAS_LOJA).eq('ativa', true);
-    if (data) setLojas(ordenarLojas(data.filter((l) => lojaVisivel(l, exigirMp.current)).map(comAbertaAgora)));
+    if (data) setLojas(ordenarLojas(await abertasDoBanco(data.filter((l) => lojaVisivel(l, exigirMp.current)).map(comAbertaAgora))));
   }
 
   async function abrirLoja(loja) {
