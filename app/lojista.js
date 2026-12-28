@@ -189,6 +189,12 @@ export default function LojistaScreen() {
     setLoja({ ...loja, pausada_ate: ate });
     setAgora(Date.now());
   }
+  async function alternarAceiteAuto(v) {
+    const { error } = await supabase.from('lojas').update({ aceite_automatico: v }).eq('id', loja.id);
+    if (error) return avisar('Erro', error.message);
+    setLoja({ ...loja, aceite_automatico: v });
+    if (v) avisar('Aceite automático ligado', 'Pedidos novos já entram em preparo. O som e o aviso de pedido novo continuam.');
+  }
   async function trocarMotoboy(p) {
     const ok = await confirmar('Trocar o motoboy?', 'O link do motoboy atual para de funcionar e você manda o pedido para outro pelo WhatsApp.', 'Trocar');
     if (!ok) return;
@@ -1151,6 +1157,10 @@ export default function LojistaScreen() {
                   <Switch value={aberta && !fiscal?.bloqueada} disabled={!!fiscal?.bloqueada} onValueChange={setAberta} />
                 </View>
               )}
+              <View style={[s.rowBetween, { marginTop: 8 }]}>
+                <Text style={s.txt}>Aceitar pedidos automaticamente:</Text>
+                <Switch value={!!loja?.aceite_automatico} onValueChange={alternarAceiteAuto} />
+              </View>
               <TextInput style={s.input} placeholder="Nome do Estabelecimento" value={nomeLoja} onChangeText={setNomeLoja} />
               <Text style={[s.txt, { marginTop: 8, fontWeight: '600' }]}>Categorias da loja (até {MAX_CATEGORIAS})</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
