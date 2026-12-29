@@ -26,7 +26,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLUNAS_LOJA, definirCobranca, lojaVisivel, textoAdicionais, setorProduto, categoriaLoja, categoriasDaLoja, iconeCategoria, fazEntrega, soRetirada, FORMAS_ENTREGA, formasDaLoja, textoPagEntrega } from '../lib/lojas';
 import { mapaGrupos, calcularOpcoes, precoAPartirDe, temOpcoes, tamanhoEscolhido, maxDoGrupo, precoOpcao, fracao, saborDoAnuncio } from '../lib/opcoes';
 import { registrarAvisosCliente, desligarAvisosCliente } from '../lib/notificacoes';
-import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido, comAbertaAgora, tempoEstimado } from '../lib/calculos';
+import { calcularDistanciaKm, calcularFreteLoja, calcularResumoPedido, comAbertaAgora, tempoEstimado, areaBloqueada, raioDaLoja } from '../lib/calculos';
 
 const STATUS_LABEL = {
   aguardando_pagamento: 'Aguardando pagamento',
@@ -693,8 +693,9 @@ export default function ClienteScreen() {
   // Loja entrega neste ponto? (sem coordenadas da loja, não dá para saber: mostra)
   function entregaNoLocal(l) {
     if (!localVer || l.latitude == null || l.longitude == null) return true;
+    if (areaBloqueada(l, localVer.lat, localVer.lng)) return false;
     const d = calcularDistanciaKm(l.latitude, l.longitude, localVer.lat, localVer.lng);
-    return d <= Number(l.raio_maximo_km || 10);
+    return d <= raioDaLoja(l);
   }
 
   async function salvarEndereco() {
@@ -808,10 +809,10 @@ export default function ClienteScreen() {
 
     const subtotal = carrinho.reduce((acc, i) => acc + Number(i.preco) * i.qtd, 0);
     const distKm = retirada ? 0 : calcularDistanciaKm(lojaSelecionada.latitude, lojaSelecionada.longitude, latCliente, lngCliente);
-    const freteInfo = retirada ? { valor: 0, dentroDoRaio: true } : calcularFreteLoja(lojaSelecionada, subtotal, distKm);
+    const freteInfo = retirada ? { valor: 0, dentroDoRaio: true } : calcularFreteLoja(lojaSelecionada, subtotal, distKm, { lat: latCliente, lng: lngCliente });
 
     if (!freteInfo.dentroDoRaio) {
-      return avisar('Fora da área', `Você está a ${distKm} km e esta loja entrega até ${lojaSelecionada.raio_maximo_km} km.`);
+      return avisar('Fora da área', freteInfo.bloqueada ? 'Esta loja não entrega no seu endereço.' : `Você está a ${distKm} km e esta loja entrega até ${raioDaLoja(lojaSelecionada)} km.`);
     }
 
     const taxaPercent = metodoPagamento === 'cartao_online' ? configApp.taxa_cartao_online : configApp.taxa_pix_entrega;
@@ -1028,7 +1029,7 @@ export default function ClienteScreen() {
   const barraCarrinho = aba === 'lojas' && !!lojaSelecionada && carrinho.length > 0;
   const retiradaAtual = (tipoEntrega === 'retirada' || !fazEntrega(lojaSelecionada)) && !!lojaSelecionada?.aceita_retirada;
   const distAtual = !retiradaAtual && lojaSelecionada && latCliente ? calcularDistanciaKm(lojaSelecionada.latitude, lojaSelecionada.longitude, latCliente, lngCliente) : 0;
-  const freteAtual = retiradaAtual ? { valor: 0, dentroDoRaio: true } : lojaSelecionada ? calcularFreteLoja(lojaSelecionada, subtotalAtual, distAtual) : { valor: 0, dentroDoRaio: true };
+  const freteAtual = retiradaAtual ? { valor: 0, dentroDoRaio: true } : lojaSelecionada ? calcularFreteLoja(lojaSelecionada, subtotalAtual, distAtual, latCliente ? { lat: latCliente, lng: lngCliente } : null) : { valor: 0, dentroDoRaio: true };
   const resumoAtual = calcularResumoPedido({
     subtotalProdutos: subtotalAtual,
     valorEntrega: freteAtual.valor,
