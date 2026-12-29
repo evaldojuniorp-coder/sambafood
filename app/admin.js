@@ -298,13 +298,22 @@ export default function AdminScreen() {
 
   async function registrarAcerto(loja) {
     const saldo = Number(loja.saldo_carteira);
+    // v36: com crédito da loja, parte pode estar reservada em pedidos online em andamento (abatida na entrega)
+    let valor = saldo;
+    if (saldo > 0) {
+      const { data: livre, error: e1 } = await supabase.rpc('admin_credito_livre', { p_loja: loja.id });
+      if (!e1 && livre != null) valor = Number(livre);
+    }
+    if (saldo > 0 && valor <= 0) return avisar('Nada para pagar agora', `O crédito de R$ ${saldo.toFixed(2)} está reservado em pedidos online em andamento e será abatido na entrega.`);
+    const reservado = saldo > 0 ? saldo - valor : 0;
     const texto = saldo > 0
-      ? `Confirme que você JÁ FEZ o Pix de R$ ${saldo.toFixed(2)} para ${loja.nome}.`
+      ? `Confirme que você JÁ FEZ o Pix de R$ ${valor.toFixed(2)} para ${loja.nome}.` + (reservado > 0.004 ? ` R$ ${reservado.toFixed(2)} ficam reservados em pedidos online em andamento.` : '')
       : `Confirme que ${loja.nome} JÁ TE PAGOU R$ ${Math.abs(saldo).toFixed(2)} por Pix.`;
-    if (!(await confirmar('Marcar acerto como pago?', texto + ' O saldo volta a zero e fica no histórico da loja.', 'Marcar como pago'))) return;
-    const { error } = await supabase.rpc('registrar_acerto', { p_loja: loja.id });
+    if (!(await confirmar('Marcar acerto como pago?', texto + ' O valor sai do saldo e fica no histórico da loja.', 'Marcar como pago'))) return;
+    const { data: pago, error } = await supabase.rpc('registrar_acerto', { p_loja: loja.id });
     if (error) return avisar('Erro', `Não foi possível registrar o acerto: ${error.message}`);
-    avisar('Acerto registrado', `R$ ${Math.abs(saldo).toFixed(2)} ${saldo > 0 ? 'pago à' : 'recebido da'} ${loja.nome}.`);
+    const v = pago != null ? Number(pago) : valor;
+    avisar('Acerto registrado', `R$ ${Math.abs(v).toFixed(2)} ${v > 0 ? 'pago à' : 'recebido da'} ${loja.nome}.`);
     carregarDados();
   }
 

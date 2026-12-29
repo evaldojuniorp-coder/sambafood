@@ -23,6 +23,9 @@ import ContaLegal from '../components/ContaLegal';
 import GruposOpcoes from '../components/GruposOpcoes';
 import AcertoLoja from '../components/AcertoLoja';
 import DadosFiscais, { AvisoFiscal } from '../components/DadosFiscais';
+import ImpressoraLoja from '../components/ImpressoraLoja';
+import { imprimirAoAceitar, imprimirPedido } from '../lib/impressora';
+import { ligarSeConfigurado } from '../lib/impressoraFundo';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { EMAIL_SUPORTE } from '../lib/contato';
@@ -61,6 +64,9 @@ export default function LojistaScreen() {
   const [carregando, setCarregando] = useState(true);
   const [userId, setUserId] = useState(null);
   const [loja, setLoja] = useState(null);
+  const lojaRef = useRef(null);
+  useEffect(() => { lojaRef.current = loja; }, [loja]);
+  useEffect(() => { if (loja?.id) ligarSeConfigurado(loja); }, [loja?.id]);
 
   const [nomeLoja, setNomeLoja] = useState('');
   const [chatPedido, setChatPedido] = useState(null); // pedido com a conversa aberta
@@ -414,6 +420,19 @@ export default function LojistaScreen() {
   // Recusar/cancelar pedido (com estorno automático se foi pago pelo app)
   const [recusando, setRecusando] = useState(null);
   const [enviandoRecusa, setEnviandoRecusa] = useState(null);
+  async function aceitarPedido(p) {
+    const { error } = await supabase.from('pedidos').update({ status: 'preparo' }).eq('id', p.id);
+    if (error) { avisar('Não foi possível aceitar', error.message); return; }
+    carregarPedidos(loja.id);
+    const r = await imprimirAoAceitar(p, loja);
+    if (typeof r === 'string') avisar('Pedido aceito, mas não imprimiu', r);
+  }
+
+  async function imprimirManual(p) {
+    try { await imprimirPedido(p, loja); }
+    catch (e) { avisar('Não foi possível imprimir', (e && e.message) || 'Tente de novo.'); }
+  }
+
   async function recusarPedido(p, motivo) {
     setEnviandoRecusa(p.id);
     try {
@@ -435,9 +454,22 @@ export default function LojistaScreen() {
     carregarProdutos(loja.id);
   }
 
+  // Aceite automático ligado: pedido já chega em preparo, então imprime aqui (uma vez só por pedido, só os recentes).
+  async function imprimirAceitosAuto(lista) {
+    const lj = lojaRef.current;
+    if (!lj || !lj.aceite_automatico) return;
+    const limite = Date.now() - 15 * 60 * 1000;
+    for (const p of lista) {
+      const quando = new Date(p.preparo_em || p.criado_em).getTime();
+      if (p.status !== 'preparo' || quando < limite) continue;
+      const r = await imprimirAoAceitar(p, lj);
+      if (typeof r === 'string') { avisar('Pedido aceito, mas não imprimiu', r); break; }
+    }
+  }
+
   async function carregarPedidos(lojaId) {
     const { data } = await supabase.from('pedidos').select('*, pedido_itens(*), perfis(nome)').eq('loja_id', lojaId).neq('status', 'aguardando_pagamento').neq('status', 'cancelado').order('criado_em', { ascending: false });
-    if (data) setPedidos(data);
+    if (data) { setPedidos(data); imprimirAceitosAuto(data); }
     const desde = new Date(Date.now() - 10 * 60 * 1000).toISOString();
     const { data: aus } = await supabase.from('pedidos').select('id, cancelado_em, perfis(nome)').eq('loja_id', lojaId)
       .eq('status', 'cancelado').like('motivo_cancelamento', 'Cliente não foi encontrado%').gte('cancelado_em', desde);
@@ -801,6 +833,9 @@ export default function LojistaScreen() {
               {Number(p.abatimento_divida) > 0 && p.metodo_pagamento !== 'entrega' && (
                 <Text style={s.txt}>Abatido neste pedido (comissão pendente de entregas): R$ {Number(p.abatimento_divida).toFixed(2)}. Entra R$ {(Number(p.repasse_lojista) - Number(p.abatimento_divida)).toFixed(2)} no Mercado Pago, menos a taxa dele.</Text>
               )}
+              {Number(p.compensado_credito) > 0 && p.metodo_pagamento !== 'entrega' && (
+                <Text style={s.txt}>Comissão abatida do seu crédito com o SambaFood: R$ {Number(p.compensado_credito).toFixed(2)}. O Mercado Pago retém menos e esse valor cai na sua conta; o crédito diminui quando o pedido for entregue.</Text>
+              )}
               {p.nota ? <Text style={s.txt}>Nota do cliente: {''.repeat(p.nota)}{p.comentario_nota ? ` — "${p.comentario_nota}"` : ''}</Text> : null}
               <View style={s.boxItens}>
                 {p.pedido_itens?.map((i) => (
@@ -831,8 +866,13 @@ export default function LojistaScreen() {
                   </TouchableOpacity>
                 )}
                 {p.status === 'pendente' && (
-                  <TouchableOpacity style={s.btnAcao} onPress={() => supabase.from('pedidos').update({ status: 'preparo' }).eq('id', p.id).then(() => carregarPedidos(loja.id))}>
+                  <TouchableOpacity style={s.btnAcao} onPress={() => aceitarPedido(p)}>
                     <Text style={s.txtBranco}>Aceitar Pedido</Text>
+                  </TouchableOpacity>
+                )}
+                {['preparo', 'saiu_entrega'].includes(p.status) && (
+                  <TouchableOpacity style={[s.btnAcao, { backgroundColor: cores.escuro }]} onPress={() => imprimirManual(p)}>
+                    <Text style={s.txtBranco}>Imprimir</Text>
                   </TouchableOpacity>
                 )}
                 {p.status === 'preparo' && (
@@ -1052,6 +1092,8 @@ export default function LojistaScreen() {
             {loja && <PlanoLoja loja={loja} onAtualizar={() => carregarLoja(userId)} />}
 
             {loja && <DadosFiscais loja={loja} fiscal={fiscal} onSalvo={() => carregarFiscal(loja.id)} />}
+
+            {loja && <ImpressoraLoja loja={loja} />}
 
             {loja && (
               <View style={[s.card, { borderLeftWidth: 5, borderLeftColor: cores.primaria }]}>

@@ -1,4 +1,5 @@
 import '../lib/gpsEntrega'; // registra a tarefa de GPS em segundo plano
+import '../lib/impressoraFundo'; // registra o serviço de impressão com o app minimizado (Android)
 import React, { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { Stack, usePathname } from 'expo-router';
