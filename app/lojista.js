@@ -25,6 +25,7 @@ import AcertoLoja from '../components/AcertoLoja';
 import DadosFiscais, { AvisoFiscal } from '../components/DadosFiscais';
 import ImpressoraLoja from '../components/ImpressoraLoja';
 import { imprimirAoAceitar, imprimirPedido } from '../lib/impressora';
+import { ligarSeConfigurado } from '../lib/impressoraFundo';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { EMAIL_SUPORTE } from '../lib/contato';
@@ -65,6 +66,7 @@ export default function LojistaScreen() {
   const [loja, setLoja] = useState(null);
   const lojaRef = useRef(null);
   useEffect(() => { lojaRef.current = loja; }, [loja]);
+  useEffect(() => { if (loja?.id) ligarSeConfigurado(loja); }, [loja?.id]);
 
   const [nomeLoja, setNomeLoja] = useState('');
   const [chatPedido, setChatPedido] = useState(null); // pedido com a conversa aberta

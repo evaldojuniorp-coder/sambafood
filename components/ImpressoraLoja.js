@@ -5,6 +5,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, Switch, StyleSheet, Platform, ActivityIndicator } from 'react-native';
 import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
 import { avisar } from '../lib/avisar';
+import { fundoDisponivel, definirFundo, iniciarImpressaoFundo, pararImpressaoFundo, abrirAjusteBateria } from '../lib/impressoraFundo';
 import { lerConfigImpressora, salvarConfigImpressora, listarPareadas, imprimirTeste, bluetoothDisponivel } from '../lib/impressora';
 
 const WEB = Platform.OS === 'web';
@@ -21,6 +22,17 @@ export default function ImpressoraLoja({ loja }) {
   async function mudar(campos) {
     const novo = await salvarConfigImpressora({ ...cfg, ...campos });
     setCfg(novo);
+    // Mantém o modo minimizado em dia com a impressora e o "imprimir sozinho"
+    if (fundoDisponivel()) {
+      if (novo.fundo && novo.auto && novo.endereco) iniciarImpressaoFundo(loja);
+      else pararImpressaoFundo();
+    }
+  }
+
+  async function mudarFundo(v) {
+    const novo = await definirFundo(v, loja);
+    if (novo) setCfg(novo);
+    if (v && !(cfg.auto && cfg.endereco)) avisar('Quase lá', 'Escolha a impressora e ligue "Imprimir sozinho ao aceitar" para o modo minimizado funcionar.');
   }
 
   async function buscar() {
@@ -82,6 +94,23 @@ export default function ImpressoraLoja({ loja }) {
         <Text style={[st.txt, { flex: 1 }]}>Imprimir sozinho ao aceitar</Text>
         <Switch value={!!cfg.auto} onValueChange={(v) => mudar({ auto: v })} />
       </View>
+
+      {fundoDisponivel() && (
+        <>
+          <View style={st.linha}>
+            <Text style={[st.txt, { flex: 1 }]}>Continuar imprimindo com o app minimizado</Text>
+            <Switch value={!!cfg.fundo} onValueChange={mudarFundo} />
+          </View>
+          {cfg.fundo ? (
+            <>
+              <Text style={st.txt}>Fica um aviso fixo "SambaFood imprimindo" na barra. Pode minimizar o app, mas não feche ele pela lista de apps recentes.</Text>
+              <TouchableOpacity onPress={abrirAjusteBateria}>
+                <Text style={[st.txt, { color: cores.info, fontWeight: 'bold', marginTop: 6 }]}>Se parar de imprimir: tirar o SambaFood da economia de bateria</Text>
+              </TouchableOpacity>
+            </>
+          ) : null}
+        </>
+      )}
 
       <Text style={st.sub}>Largura do papel</Text>
       <View style={st.chips}>
