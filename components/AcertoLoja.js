@@ -55,11 +55,11 @@ export default function AcertoLoja({ loja, configApp, acertos, onMudou }) {
 
   const saldo = Number(loja.saldo_carteira) || 0;
   const divida = sit ? Number(sit.divida) : Math.max(-saldo, 0);
+  // v40: a mensalidade não está mais no saldo (tem Pix próprio no cartão "Mensalidade do plano")
   const mensal = Number(sit?.mensalidade_aberta || 0);
   const mensalPrazo = Number(sit?.mensalidade_no_prazo || 0);
-  const comissao = Math.max(divida - mensal, 0);
+  const comissao = divida;
   const contaTrava = sit && sit.divida_trava != null ? Number(sit.divida_trava) : divida;
-  const vence = sit?.mensalidade_vence ? String(sit.mensalidade_vence).slice(8, 10) + '/' + String(sit.mensalidade_vence).slice(5, 7) : '';
   const teto = Number(sit?.teto ?? configApp?.teto_acerto ?? 100);
   const perc = String(Number(configApp?.abatimento_divida_perc ?? 30)).replace('.', ',');
   const marcado = !!sit?.marcado;
@@ -72,7 +72,7 @@ export default function AcertoLoja({ loja, configApp, acertos, onMudou }) {
 
       {bloqueada && (
         <View style={[s.alerta, { backgroundColor: '#FDECEA' }]}>
-          <Text style={[s.alertaTxt, { color: '#B3261E' }]}>Loja pausada até o acerto. Pague o Pix abaixo e ela volta a receber pedidos na hora.</Text>
+          <Text style={[s.alertaTxt, { color: '#B3261E' }]}>Loja pausada até o acerto. Pague o que está pendente (Pix de acerto abaixo e, se houver, o Pix da mensalidade vencida) e ela volta a receber pedidos na hora.</Text>
         </View>
       )}
       {!bloqueada && marcado && (
@@ -85,11 +85,8 @@ export default function AcertoLoja({ loja, configApp, acertos, onMudou }) {
         <Text style={s.rotulo}>Comissão pendente de pedidos pagos na entrega</Text>
         <Text style={[s.valor, { color: comissao > 0 ? '#B3261E' : '#2E7D32' }]}>R$ {fmt(comissao)}</Text>
       </View>
-      {mensal > 0 && (
-        <View style={s.linha}>
-          <Text style={s.rotulo}>{mensalPrazo > 0 ? 'Mensalidade do plano (vence ' + vence + ', ainda não conta no limite)' : 'Mensalidade do plano (vencida, conta no limite)'}</Text>
-          <Text style={[s.valor, { color: mensalPrazo > 0 ? '#E65100' : '#B3261E' }]}>R$ {fmt(mensal)}</Text>
-        </View>
+      {mensal > 0 && mensalPrazo < mensal && (
+        <Text style={s.explica}>A mensalidade vencida (com multa e juros) também conta no limite. Ela é paga pelo Pix do cartão "Mensalidade do plano", não por este acerto.</Text>
       )}
       {saldo > 0 && (
         <View style={s.linha}>

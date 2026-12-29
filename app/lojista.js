@@ -22,6 +22,7 @@ import ExtratoLoja from '../components/ExtratoLoja';
 import ContaLegal from '../components/ContaLegal';
 import GruposOpcoes from '../components/GruposOpcoes';
 import AcertoLoja from '../components/AcertoLoja';
+import MensalidadeLoja from '../components/MensalidadeLoja';
 import DadosFiscais, { AvisoFiscal } from '../components/DadosFiscais';
 import ImpressoraLoja from '../components/ImpressoraLoja';
 import { imprimirAoAceitar, imprimirPedido } from '../lib/impressora';
@@ -1089,6 +1090,8 @@ export default function LojistaScreen() {
           <>
             {loja && <AcertoLoja loja={loja} configApp={configApp} acertos={acertosLoja} onMudou={() => carregarLoja(userId)} />}
 
+            {loja && <MensalidadeLoja loja={loja} onMudou={() => carregarLoja(userId)} />}
+
             {loja && <PlanoLoja loja={loja} onAtualizar={() => carregarLoja(userId)} />}
 
             {loja && <DadosFiscais loja={loja} fiscal={fiscal} onSalvo={() => carregarFiscal(loja.id)} />}
@@ -1279,7 +1282,7 @@ export default function LojistaScreen() {
               )}
               {!loja && (
                 <View style={[s.rowBetween, { marginTop: 8 }]}>
-                  <Text style={[s.txt, { flex: 1 }]}>Li e concordo com a forma de cobrança do SambaFood.</Text>
+                  <Text style={[s.txt, { flex: 1 }]}>Li e concordo com a forma de cobrança do SambaFood (inclui a mensalidade do plano Parceiro: vence no dia 10, paga por Pix gerado no app; após o vencimento, multa de 2% e juros de 1% ao mês, proporcional aos dias).</Text>
                   <Switch value={aceitouCobranca} onValueChange={setAceitouCobranca} />
                 </View>
               )}
