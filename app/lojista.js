@@ -23,6 +23,8 @@ import ContaLegal from '../components/ContaLegal';
 import GruposOpcoes from '../components/GruposOpcoes';
 import AcertoLoja from '../components/AcertoLoja';
 import DadosFiscais, { AvisoFiscal } from '../components/DadosFiscais';
+import ImpressoraLoja from '../components/ImpressoraLoja';
+import { imprimirAoAceitar, imprimirPedido } from '../lib/impressora';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { EMAIL_SUPORTE } from '../lib/contato';
@@ -61,6 +63,8 @@ export default function LojistaScreen() {
   const [carregando, setCarregando] = useState(true);
   const [userId, setUserId] = useState(null);
   const [loja, setLoja] = useState(null);
+  const lojaRef = useRef(null);
+  useEffect(() => { lojaRef.current = loja; }, [loja]);
 
   const [nomeLoja, setNomeLoja] = useState('');
   const [chatPedido, setChatPedido] = useState(null); // pedido com a conversa aberta
@@ -414,6 +418,19 @@ export default function LojistaScreen() {
   // Recusar/cancelar pedido (com estorno automático se foi pago pelo app)
   const [recusando, setRecusando] = useState(null);
   const [enviandoRecusa, setEnviandoRecusa] = useState(null);
+  async function aceitarPedido(p) {
+    const { error } = await supabase.from('pedidos').update({ status: 'preparo' }).eq('id', p.id);
+    if (error) { avisar('Não foi possível aceitar', error.message); return; }
+    carregarPedidos(loja.id);
+    const r = await imprimirAoAceitar(p, loja);
+    if (typeof r === 'string') avisar('Pedido aceito, mas não imprimiu', r);
+  }
+
+  async function imprimirManual(p) {
+    try { await imprimirPedido(p, loja); }
+    catch (e) { avisar('Não foi possível imprimir', (e && e.message) || 'Tente de novo.'); }
+  }
+
   async function recusarPedido(p, motivo) {
     setEnviandoRecusa(p.id);
     try {
@@ -435,9 +452,22 @@ export default function LojistaScreen() {
     carregarProdutos(loja.id);
   }
 
+  // Aceite automático ligado: pedido já chega em preparo, então imprime aqui (uma vez só por pedido, só os recentes).
+  async function imprimirAceitosAuto(lista) {
+    const lj = lojaRef.current;
+    if (!lj || !lj.aceite_automatico) return;
+    const limite = Date.now() - 15 * 60 * 1000;
+    for (const p of lista) {
+      const quando = new Date(p.preparo_em || p.criado_em).getTime();
+      if (p.status !== 'preparo' || quando < limite) continue;
+      const r = await imprimirAoAceitar(p, lj);
+      if (typeof r === 'string') { avisar('Pedido aceito, mas não imprimiu', r); break; }
+    }
+  }
+
   async function carregarPedidos(lojaId) {
     const { data } = await supabase.from('pedidos').select('*, pedido_itens(*), perfis(nome)').eq('loja_id', lojaId).neq('status', 'aguardando_pagamento').neq('status', 'cancelado').order('criado_em', { ascending: false });
-    if (data) setPedidos(data);
+    if (data) { setPedidos(data); imprimirAceitosAuto(data); }
     const desde = new Date(Date.now() - 10 * 60 * 1000).toISOString();
     const { data: aus } = await supabase.from('pedidos').select('id, cancelado_em, perfis(nome)').eq('loja_id', lojaId)
       .eq('status', 'cancelado').like('motivo_cancelamento', 'Cliente não foi encontrado%').gte('cancelado_em', desde);
@@ -834,8 +864,13 @@ export default function LojistaScreen() {
                   </TouchableOpacity>
                 )}
                 {p.status === 'pendente' && (
-                  <TouchableOpacity style={s.btnAcao} onPress={() => supabase.from('pedidos').update({ status: 'preparo' }).eq('id', p.id).then(() => carregarPedidos(loja.id))}>
+                  <TouchableOpacity style={s.btnAcao} onPress={() => aceitarPedido(p)}>
                     <Text style={s.txtBranco}>Aceitar Pedido</Text>
+                  </TouchableOpacity>
+                )}
+                {['preparo', 'saiu_entrega'].includes(p.status) && (
+                  <TouchableOpacity style={[s.btnAcao, { backgroundColor: cores.escuro }]} onPress={() => imprimirManual(p)}>
+                    <Text style={s.txtBranco}>Imprimir</Text>
                   </TouchableOpacity>
                 )}
                 {p.status === 'preparo' && (
@@ -1055,6 +1090,8 @@ export default function LojistaScreen() {
             {loja && <PlanoLoja loja={loja} onAtualizar={() => carregarLoja(userId)} />}
 
             {loja && <DadosFiscais loja={loja} fiscal={fiscal} onSalvo={() => carregarFiscal(loja.id)} />}
+
+            {loja && <ImpressoraLoja loja={loja} />}
 
             {loja && (
               <View style={[s.card, { borderLeftWidth: 5, borderLeftColor: cores.primaria }]}>

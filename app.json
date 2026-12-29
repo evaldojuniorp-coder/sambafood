@@ -2,7 +2,7 @@
   "expo": {
     "name": "SambaFood",
     "slug": "sambafood",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "scheme": "sambafood",
     "userInterfaceStyle": "light",
@@ -24,9 +24,11 @@
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.ACCESS_BACKGROUND_LOCATION",
         "android.permission.FOREGROUND_SERVICE",
-        "android.permission.FOREGROUND_SERVICE_LOCATION"
+        "android.permission.FOREGROUND_SERVICE_LOCATION",
+        "android.permission.BLUETOOTH_CONNECT",
+        "android.permission.BLUETOOTH_SCAN"
       ],
-      "versionCode": 3,
+      "versionCode": 4,
       "googleServicesFile": "./google-services.json",
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO"
@@ -71,7 +73,8 @@
         {
           "color": "#FF6B00"
         }
-      ]
+      ],
+      "./plugins/bluetoothLegado"
     ],
     "extra": {
       "router": {
