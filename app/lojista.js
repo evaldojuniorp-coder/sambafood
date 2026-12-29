@@ -1300,6 +1300,7 @@ export default function LojistaScreen() {
                 <>
                   <TextInput style={s.input} placeholder="Valor fixo (R$)" keyboardType="decimal-pad" value={freteFixoValor} onChangeText={setFreteFixoValor} />
                   <TextInput style={s.input} placeholder="Frete grátis acima de R$ (opcional)" keyboardType="decimal-pad" value={freteGratisAcima} onChangeText={setFreteGratisAcima} />
+                  <TextInput style={s.input} placeholder="Entrega até quantos KM (raio máximo)" keyboardType="decimal-pad" value={raioMaximoKm} onChangeText={setRaioMaximoKm} />
                 </>
               ) : (
                 <>
@@ -1322,7 +1323,7 @@ export default function LojistaScreen() {
                 lng={lngLoja}
                 aneis={tipoFrete === 'faixas'
                   ? faixas.map((f) => ({ km: parseFloat(String(f.ate_km).replace(',', '.')), rotulo: `${f.ate_km} km • R$ ${f.taxa || 0}` })).filter((a) => a.km > 0)
-                  : tipoFrete === 'distancia' ? [{ km: parseFloat(raioMaximoKm.replace(',', '.')) || 10, rotulo: `${raioMaximoKm} km (máx.)` }] : []}
+                  : [{ km: parseFloat(raioMaximoKm.replace(',', '.')) || 10, rotulo: `${raioMaximoKm} km (máx.)` }]}
                 bloqueadas={areasBloqueadas}
                 onFechar={() => setMapaAreaAberto(false)}
                 onConfirmar={(lista) => { setAreasBloqueadas(lista); setMapaAreaAberto(false); }}
