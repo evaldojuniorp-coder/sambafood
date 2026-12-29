@@ -25,6 +25,7 @@ import AcertoLoja from '../components/AcertoLoja';
 import MensalidadeLoja from '../components/MensalidadeLoja';
 import DadosFiscais, { AvisoFiscal } from '../components/DadosFiscais';
 import ImpressoraLoja from '../components/ImpressoraLoja';
+import AreaEntregaMapa from '../components/AreaEntregaMapa';
 import { imprimirAoAceitar, imprimirPedido } from '../lib/impressora';
 import { ligarSeConfigurado } from '../lib/impressoraFundo';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -96,6 +97,9 @@ export default function LojistaScreen() {
   const [freteBaseKm, setFreteBaseKm] = useState('2.0');
   const [freteAdicionalKm, setFreteAdicionalKm] = useState('1.50');
   const [raioMaximoKm, setRaioMaximoKm] = useState('10.0');
+  const [faixas, setFaixas] = useState([{ ate_km: '2', taxa: '4', tempo_min: '15' }, { ate_km: '4', taxa: '6', tempo_min: '20' }, { ate_km: '6', taxa: '8', tempo_min: '30' }]);
+  const [areasBloqueadas, setAreasBloqueadas] = useState([]);
+  const [mapaAreaAberto, setMapaAreaAberto] = useState(false);
 
   const [produtos, setProdutos] = useState([]);
   const [editandoId, setEditandoId] = useState(null);
@@ -272,6 +276,8 @@ export default function LojistaScreen() {
       setFreteBaseKm(String(data.frete_base_km ?? '2.0'));
       setFreteAdicionalKm(String(data.frete_adicional_km ?? '1.50'));
       setRaioMaximoKm(String(data.raio_maximo_km ?? '10.0'));
+      if (Array.isArray(data.faixas_entrega) && data.faixas_entrega.length) setFaixas(data.faixas_entrega.map((f) => ({ ate_km: String(f.ate_km ?? ''), taxa: String(f.taxa ?? ''), tempo_min: String(f.tempo_min ?? '') })));
+      setAreasBloqueadas(Array.isArray(data.areas_bloqueadas) ? data.areas_bloqueadas : []);
       carregarProdutos(data.id);
       carregarPedidos(data.id);
       carregarCupons(data.id);
@@ -508,7 +514,14 @@ export default function LojistaScreen() {
     if (horarioAuto && ruim) {
       return avisar('Horário inválido', `Confira o horário de ${ruim}. Use o formato 18:00.`);
     }
+    const num = (v) => parseFloat(String(v || '').replace(',', '.'));
+    const faixasLimpa = faixas
+      .map((f) => ({ ate_km: num(f.ate_km), taxa: num(f.taxa) || 0, tempo_min: parseInt(f.tempo_min, 10) || null }))
+      .filter((f) => f.ate_km > 0)
+      .sort((a, b) => a.ate_km - b.ate_km);
+    if (tipoFrete === 'faixas' && !faixasLimpa.length) return avisar('Atenção', 'Coloque pelo menos uma faixa de entrega (até quantos km e a taxa).');
     const dados = {
+      faixas_entrega: faixasLimpa, areas_bloqueadas: areasBloqueadas,
       dono_id: userId, nome: nomeLoja.trim(), categoria: categoriasLoja[0], categorias: categoriasLoja,
       latitude: latLoja, longitude: lngLoja, aberta,
       horario_auto: horarioAuto, horarios, aceita_retirada: aceitaRetirada, aceita_entrega: aceitaEntrega,
@@ -1261,9 +1274,29 @@ export default function LojistaScreen() {
                 <TouchableOpacity style={[s.btnTipo, tipoFrete === 'distancia' && s.btnTipoAtivo]} onPress={() => setTipoFrete('distancia')}>
                   <Text style={tipoFrete === 'distancia' ? s.txtBranco : s.txtEscuro}>Por Distância</Text>
                 </TouchableOpacity>
+                <TouchableOpacity style={[s.btnTipo, tipoFrete === 'faixas' && s.btnTipoAtivo]} onPress={() => setTipoFrete('faixas')}>
+                  <Text style={tipoFrete === 'faixas' ? s.txtBranco : s.txtEscuro}>Por Faixas</Text>
+                </TouchableOpacity>
               </View>
 
-              {tipoFrete === 'fixo' ? (
+              {tipoFrete === 'faixas' ? (
+                <>
+                  <Text style={s.txt}>Cada faixa vale até a distância dela. Fora da última faixa, a loja não entrega.</Text>
+                  {faixas.map((f, i) => (
+                    <View key={i} style={[s.rowGap, { alignItems: 'center' }]}>
+                      <TextInput style={[s.input, { flex: 1 }]} placeholder="Até km" keyboardType="decimal-pad" value={f.ate_km} onChangeText={(v) => setFaixas(faixas.map((x, j) => (j === i ? { ...x, ate_km: v } : x)))} />
+                      <TextInput style={[s.input, { flex: 1 }]} placeholder="Taxa R$" keyboardType="decimal-pad" value={f.taxa} onChangeText={(v) => setFaixas(faixas.map((x, j) => (j === i ? { ...x, taxa: v } : x)))} />
+                      <TextInput style={[s.input, { flex: 1 }]} placeholder="Min" keyboardType="number-pad" value={f.tempo_min} onChangeText={(v) => setFaixas(faixas.map((x, j) => (j === i ? { ...x, tempo_min: v } : x)))} />
+                      <TouchableOpacity onPress={() => setFaixas(faixas.filter((_, j) => j !== i))} style={{ paddingHorizontal: 6, marginBottom: 10 }}><Text style={{ color: cores.erro, fontWeight: 'bold', fontSize: 18 }}>✕</Text></TouchableOpacity>
+                    </View>
+                  ))}
+                  <Text style={[s.txt, { fontSize: 12, marginTop: 0 }]}>Até km  •  Taxa R$  •  Minutos de entrega (opcional)</Text>
+                  <TouchableOpacity style={[s.btnPeq, { backgroundColor: cores.info, alignSelf: 'flex-start', marginTop: 6 }]} onPress={() => setFaixas([...faixas, { ate_km: '', taxa: '', tempo_min: '' }])}>
+                    <Text style={s.txtBranco}>+ Adicionar faixa</Text>
+                  </TouchableOpacity>
+                  <TextInput style={[s.input, { marginTop: 10 }]} placeholder="Frete grátis acima de R$ (opcional)" keyboardType="decimal-pad" value={freteGratisAcima} onChangeText={setFreteGratisAcima} />
+                </>
+              ) : tipoFrete === 'fixo' ? (
                 <>
                   <TextInput style={s.input} placeholder="Valor fixo (R$)" keyboardType="decimal-pad" value={freteFixoValor} onChangeText={setFreteFixoValor} />
                   <TextInput style={s.input} placeholder="Frete grátis acima de R$ (opcional)" keyboardType="decimal-pad" value={freteGratisAcima} onChangeText={setFreteGratisAcima} />
@@ -1280,6 +1313,20 @@ export default function LojistaScreen() {
                   </View>
                 </>
               )}
+              <TouchableOpacity style={[s.btnPeq, { backgroundColor: cores.escuro, alignSelf: 'flex-start', marginTop: 10 }]} onPress={() => (latLoja ? setMapaAreaAberto(true) : avisar('Atenção', 'Marque o GPS da loja primeiro.'))}>
+                <Text style={s.txtBranco}>Ver área no mapa e bloquear lugares{areasBloqueadas.length ? ` (${areasBloqueadas.length} bloqueado${areasBloqueadas.length > 1 ? 's' : ''})` : ''}</Text>
+              </TouchableOpacity>
+              <AreaEntregaMapa
+                visivel={mapaAreaAberto}
+                lat={latLoja}
+                lng={lngLoja}
+                aneis={tipoFrete === 'faixas'
+                  ? faixas.map((f) => ({ km: parseFloat(String(f.ate_km).replace(',', '.')), rotulo: `${f.ate_km} km • R$ ${f.taxa || 0}` })).filter((a) => a.km > 0)
+                  : tipoFrete === 'distancia' ? [{ km: parseFloat(raioMaximoKm.replace(',', '.')) || 10, rotulo: `${raioMaximoKm} km (máx.)` }] : []}
+                bloqueadas={areasBloqueadas}
+                onFechar={() => setMapaAreaAberto(false)}
+                onConfirmar={(lista) => { setAreasBloqueadas(lista); setMapaAreaAberto(false); }}
+              />
               {!loja && (
                 <View style={[s.rowBetween, { marginTop: 8 }]}>
                   <Text style={[s.txt, { flex: 1 }]}>Li e concordo com a forma de cobrança do SambaFood (inclui a mensalidade do plano Parceiro: vence no dia 10, paga por Pix gerado no app; após o vencimento, multa de 2% e juros de 1% ao mês, proporcional aos dias).</Text>
