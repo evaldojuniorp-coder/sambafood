@@ -1315,7 +1315,7 @@ export default function LojistaScreen() {
                 </>
               )}
               <TouchableOpacity style={[s.btnPeq, { backgroundColor: cores.escuro, alignSelf: 'flex-start', marginTop: 10 }]} onPress={() => (latLoja ? setMapaAreaAberto(true) : avisar('Atenção', 'Marque o GPS da loja primeiro.'))}>
-                <Text style={s.txtBranco}>Ver área no mapa e bloquear lugares{areasBloqueadas.length ? ` (${areasBloqueadas.length} bloqueado${areasBloqueadas.length > 1 ? 's' : ''})` : ''}</Text>
+                <Text style={s.txtBranco}>Pintar área de entrega no mapa{areasBloqueadas.some((k) => k[0] === 'a') ? ' (área pintada)' : ''}{areasBloqueadas.filter((k) => k[0] !== 'a').length ? ` (${areasBloqueadas.filter((k) => k[0] !== 'a').length} bloqueado(s))` : ''}</Text>
               </TouchableOpacity>
               <AreaEntregaMapa
                 visivel={mapaAreaAberto}
