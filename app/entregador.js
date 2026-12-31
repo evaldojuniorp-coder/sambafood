@@ -8,6 +8,9 @@ import ChatPedido from '../components/ChatPedido';
 import RotaNavegador from '../components/RotaNavegador';
 import { iniciarGpsSegundoPlano, pararGpsSegundoPlano, gpsSegundoPlanoAtivo } from '../lib/gpsEntrega';
 import { textoPagEntrega } from '../lib/lojas';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import AceiteTermos, { VERSAO_TERMOS } from '../components/AceiteTermos';
+const CHAVE_TERMOS = 'sambafood_termos_entregador';
 
 const ESPERA_MS = 6 * 60 * 1000; // espera depois do "Cheguei" (a mesma do banco, v31)
 // Hora de Brasília (UTC-3, sem horário de verão) sem depender do fuso do celular
@@ -18,6 +21,19 @@ function horaBrasilia(ms) {
 
 export default function EntregadorScreen() {
   const { token } = useLocalSearchParams();
+  const [termosOk, setTermosOk] = useState(null); // null = carregando
+  const [marcouTermos, setMarcouTermos] = useState(false);
+  useEffect(() => {
+    AsyncStorage.getItem(CHAVE_TERMOS).then((v) => setTermosOk(v === VERSAO_TERMOS)).catch(() => setTermosOk(false));
+  }, []);
+  useEffect(() => {
+    if (termosOk && token) supabase.rpc('entregador_aceitar_termos', { p_token: String(token), p_versao: VERSAO_TERMOS }).then(() => {}, () => {});
+  }, [termosOk, token]);
+  async function aceitarTermosEntregador() {
+    if (!marcouTermos) return avisar('Aceite os termos', 'Marque que leu e aceita para continuar.');
+    try { await AsyncStorage.setItem(CHAVE_TERMOS, VERSAO_TERMOS); } catch (e) { /* ok */ }
+    setTermosOk(true);
+  }
   const [ativo, setAtivo] = useState(false);
   const [entregue, setEntregue] = useState(false);
   const [codigo, setCodigo] = useState('');
@@ -212,6 +228,19 @@ export default function EntregadorScreen() {
     return () => { if (sub) sub.remove(); };
   }, [ativo, token]);
 
+  if (termosOk === false) {
+    return (
+      <ScrollView contentContainerStyle={s.container}>
+        <Text style={s.titulo}>Modo Entregador SambaFood</Text>
+        <Text style={s.txt}>Para fazer entregas pelo SambaFood, leia e aceite os Termos de Uso e a Política de Privacidade. Você só precisa fazer isso uma vez neste celular.</Text>
+        <AceiteTermos marcado={marcouTermos} onAlternar={() => setMarcouTermos(!marcouTermos)} />
+        <TouchableOpacity style={[s.btn, { backgroundColor: '#2E7D32' }]} onPress={aceitarTermosEntregador}>
+          <Text style={s.btnTxt}>Continuar</Text>
+        </TouchableOpacity>
+      </ScrollView>
+    );
+  }
+
   return (
     <ScrollView contentContainerStyle={s.container}>
       <Text style={s.titulo}>Modo Entregador SambaFood</Text>
@@ -303,6 +332,7 @@ export default function EntregadorScreen() {
           )}
         </View>
       ) : null}
+      <Text style={{ fontSize: 12, color: '#777', textAlign: 'center', marginTop: 24 }}>Ao usar esta página você concorda com os Termos de Uso e a Política de Privacidade do SambaFood.</Text>
     </ScrollView>
   );
 }

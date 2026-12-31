@@ -16,6 +16,7 @@ import { registrarDispositivo } from '../lib/dispositivo';
 import { supabase } from '../lib/supabase';
 import { avisar } from '../lib/avisar';
 import { cores, espaco, raio, fonte, sombras } from '../lib/tema';
+import AceiteTermos, { VERSAO_TERMOS } from '../components/AceiteTermos';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -34,6 +35,8 @@ export default function LoginScreen() {
   const [recuperar, setRecuperar] = useState('');
   const [codigo, setCodigo] = useState('');
   const [novaSenha, setNovaSenha] = useState('');
+  const [aceitou, setAceitou] = useState(false);
+  const [pendenteAceite, setPendenteAceite] = useState(null); // perfil que ainda não aceitou a versão atual
 
   useEffect(() => {
     verificarSessao();
@@ -47,11 +50,25 @@ export default function LoginScreen() {
   }
 
   async function redirecionarPorPerfil(userId) {
-    const { data: perfil } = await supabase
+    let { data: perfil, error: erroPerfil } = await supabase
       .from('perfis')
-      .select('tipo')
+      .select('tipo, termos_versao')
       .eq('id', userId)
       .single();
+    if (erroPerfil) {
+      // banco ainda sem a coluna do aceite (v44): segue só com o tipo
+      ({ data: perfil } = await supabase.from('perfis').select('tipo').eq('id', userId).single());
+      if (perfil) perfil.termos_versao = VERSAO_TERMOS;
+    }
+
+    if (perfil && perfil.termos_versao !== VERSAO_TERMOS) {
+      if (aceitou) {
+        await supabase.rpc('aceitar_termos', { p_versao: VERSAO_TERMOS });
+      } else {
+        setPendenteAceite({ userId });
+        return;
+      }
+    }
 
     if (perfil?.tipo === 'admin') {
       router.replace('/admin');
@@ -66,6 +83,7 @@ export default function LoginScreen() {
     if (!email.trim()) return avisar('Falta o e-mail', 'Digite o e-mail da sua conta.');
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) return avisar('E-mail inválido', 'Confira se o e-mail está escrito certo (ex.: nome@gmail.com).');
     if (!senha) return avisar('Falta a senha', 'Digite sua senha.');
+    if (!aceitou) return avisar('Aceite os termos', 'Marque que leu e aceita os Termos de Uso e a Política de Privacidade.');
     setCarregando(true);
     const { data, error } = await supabase.auth.signInWithPassword({
       email: email.trim(),
@@ -94,13 +112,14 @@ export default function LoginScreen() {
       avisar('Atenção', 'Preencha todos os campos para continuar.');
       return;
     }
+    if (!aceitou) return avisar('Aceite os termos', 'Marque que leu e aceita os Termos de Uso e a Política de Privacidade.');
     setCarregando(true);
 
     // 1. Cria o usuário (o perfil é criado sozinho pelo banco com estes dados)
     const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
       password: senha,
-      options: { data: { nome: nome.trim(), telefone: telefone.trim(), tipo: tipoConta } },
+      options: { data: { nome: nome.trim(), telefone: telefone.trim(), tipo: tipoConta, termos_versao: VERSAO_TERMOS } },
     });
 
     if (error) {
@@ -116,6 +135,7 @@ export default function LoginScreen() {
     if (data.session && data.user) {
       await supabase.from('perfis').upsert({ id: data.user.id, nome: nome.trim(), telefone: telefone.trim(), tipo: tipoConta }, { onConflict: 'id' });
       registrarDispositivo(); // antifraude do Indique um vizinho
+      await supabase.rpc('aceitar_termos', { p_versao: VERSAO_TERMOS }).then(() => {}, () => {});
     }
     setCarregando(false);
 
@@ -224,6 +244,33 @@ export default function LoginScreen() {
     );
   }
 
+  async function confirmarAceite() {
+    if (!aceitou) return avisar('Aceite os termos', 'Marque que leu e aceita para continuar.');
+    setCarregando(true);
+    const { error } = await supabase.rpc('aceitar_termos', { p_versao: VERSAO_TERMOS });
+    setCarregando(false);
+    if (error) return avisar('Não deu certo', 'Tente de novo em alguns instantes.');
+    const id = pendenteAceite.userId;
+    setPendenteAceite(null);
+    redirecionarPorPerfil(id);
+  }
+
+  if (pendenteAceite) {
+    return (
+      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24, paddingTop: insets.top + 24 }}>
+        <Text style={{ fontSize: 22, fontWeight: 'bold', marginBottom: 8, color: '#222' }}>Antes de continuar</Text>
+        <Text style={{ fontSize: 15, color: '#444', marginBottom: 8 }}>Para usar o SambaFood, leia e aceite os Termos de Uso e a Política de Privacidade.</Text>
+        <AceiteTermos marcado={aceitou} onAlternar={() => setAceitou(!aceitou)} cor={cores.primaria || '#2E7D32'} />
+        <TouchableOpacity style={styles.btnPrincipal} onPress={confirmarAceite} disabled={carregando}>
+          {carregando ? <ActivityIndicator color="#FFF" /> : <Text style={styles.txtBtnPrincipal}>Continuar</Text>}
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.btnAlternar} onPress={async () => { await supabase.auth.signOut(); setPendenteAceite(null); }}>
+          <Text style={styles.txtAlternar}>Sair</Text>
+        </TouchableOpacity>
+      </ScrollView>
+    );
+  }
+
   return (
     <ScrollView contentContainerStyle={[styles.container, { paddingTop: espaco.xl + insets.top, paddingBottom: espaco.xl + insets.bottom }]}>
       <View style={styles.header}>
@@ -292,6 +339,8 @@ export default function LoginScreen() {
           value={senha}
           onChangeText={setSenha}
         />
+
+        <AceiteTermos marcado={aceitou} onAlternar={() => setAceitou(!aceitou)} cor={cores.primaria || '#2E7D32'} />
 
         <TouchableOpacity
           style={styles.btnPrincipal}
