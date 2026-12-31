@@ -3,7 +3,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, Linking } from 'react-native';
 import { SITE_SAMBAFOOD } from '../lib/links';
 
-export const VERSAO_TERMOS = '2026-12-31';
+export const VERSAO_TERMOS = '2026-12-31b';
 
 export default function AceiteTermos({ marcado, onAlternar, cor = '#2E7D32' }) {
   return (
